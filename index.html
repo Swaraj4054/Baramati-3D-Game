@@ -10,35 +10,39 @@
 body{margin:0;overflow:hidden;background:#87ceeb;font-family:Arial}
 #hud{position:fixed;top:12px;left:12px;z-index:5;color:white}
 .panel{background:#101827dd;padding:12px;border-radius:12px;margin-bottom:8px}
-button{padding:10px;margin:3px;border:0;border-radius:7px;background:#2563eb;color:white;font-weight:bold}
+button{padding:9px;margin:3px;border:0;border-radius:7px;background:#2563eb;color:white;font-weight:bold;cursor:pointer}
 #help{position:fixed;bottom:12px;left:12px;background:#101827dd;color:white;padding:12px;border-radius:10px;font-size:13px}
 #status{font-weight:bold;color:#86efac}
 </style>
 </head>
 <body>
+
 <div id="hud">
-  <div class="panel">
-    <b>BAR AMATI LIFE SIMULATOR</b><br>
-    <span id="status">City Loading...</span><br>
-    Money: ₹<span id="money">0</span>
-  </div>
-  <div class="panel">
-    <button onclick="togglePlayer()">Play Character</button>
-    <button onclick="toggleCamera()">Change Camera</button>
-    <button onclick="setTime()">Day / Night</button>
-    <button onclick="resetPlayer()">Reset</button>
-  </div>
+ <div class="panel">
+  <b>BAR AMATI LIFE SIMULATOR</b><br>
+  <span id="status">City Loading...</span><br>
+  Money: ₹<span id="money">0</span>
+ </div>
+ <div class="panel">
+  <button onclick="togglePlayer()">Play Character</button>
+  <button onclick="toggleCamera()">Change Camera</button>
+  <button onclick="focusMall()">Subhadra Mall</button>
+  <button onclick="setTime()">Day / Night</button>
+  <button onclick="resetPlayer()">Reset</button>
+ </div>
 </div>
+
 <div id="help">
-  <b>Controls</b><br>
-  W / S : Move forward / backward<br>
-  A / D : Turn left / right<br>
-  SHIFT : Run<br>
-  Mouse : Rotate camera (free camera mode)
+ <b>Controls</b><br>
+ W / S : Move forward / backward<br>
+ A / D : Turn left / right<br>
+ SHIFT : Run<br>
+ Mouse : Rotate free camera
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
 <script>
 "use strict";
 
@@ -51,6 +55,7 @@ const keys={};
 const vehicles=[];
 const buildings=[];
 const WORLD=500;
+let mallGroup;
 
 function init(){
  scene=new THREE.Scene();
@@ -71,6 +76,7 @@ function init(){
 
  const hemi=new THREE.HemisphereLight(0xffffff,0x53634a,2);
  scene.add(hemi);
+
  const sun=new THREE.DirectionalLight(0xffffff,2);
  sun.position.set(100,180,80);
  scene.add(sun);
@@ -78,9 +84,11 @@ function init(){
  createGround();
  createRoads();
  createCity();
+ createSubhadraMall();
  createLandmarks();
  createTrees();
  createTraffic();
+
  player=createPlayer();
 
  window.addEventListener("resize",resize);
@@ -91,15 +99,20 @@ function init(){
  animate();
 }
 
-function material(color){
- return new THREE.MeshStandardMaterial({color,roughness:.9});
+function material(color,roughness=.9){
+ return new THREE.MeshStandardMaterial({color,roughness});
 }
+
 function box(w,h,d,color,x,y,z){
- const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material(color));
+ const mesh=new THREE.Mesh(
+  new THREE.BoxGeometry(w,h,d),
+  material(color)
+ );
  mesh.position.set(x,y,z);
  scene.add(mesh);
  return mesh;
 }
+
 function createGround(){
  const ground=new THREE.Mesh(
   new THREE.PlaneGeometry(WORLD,WORLD),
@@ -109,6 +122,7 @@ function createGround(){
  ground.position.y=-.15;
  scene.add(ground);
 }
+
 function createRoad(x,z,w,d){
  const road=new THREE.Mesh(
   new THREE.PlaneGeometry(w,d),
@@ -118,20 +132,23 @@ function createRoad(x,z,w,d){
  road.position.set(x,.02,z);
  scene.add(road);
 }
+
 function createRoads(){
  for(let i=-200;i<=200;i+=80){
   createRoad(i,0,15,WORLD);
   createRoad(0,i,WORLD,15);
  }
- // Main highway
+
  createRoad(0,100,WORLD,24);
- // Road markings
+
  for(let i=-230;i<230;i+=18){
   box(1,.04,5,0xffffff,i,.08,100);
  }
 }
+
 function createBuilding(x,z,w,d,h,color){
  const group=new THREE.Group();
+
  const body=new THREE.Mesh(
   new THREE.BoxGeometry(w,h,d),
   material(color)
@@ -146,7 +163,6 @@ function createBuilding(x,z,w,d,h,color){
  roof.position.y=h+.5;
  group.add(roof);
 
- // Windows
  for(let yy=3;yy<h-1;yy+=4){
   for(let xx=-w/2+2;xx<w/2-1;xx+=4){
    const win=new THREE.Mesh(
@@ -157,16 +173,25 @@ function createBuilding(x,z,w,d,h,color){
    group.add(win);
   }
  }
+
  group.position.set(x,0,z);
  scene.add(group);
  buildings.push(group);
 }
+
 function createCity(){
  const colors=[0xd6c4a5,0xc6d4dc,0xe4d6c4,0xb8c5b2,0xd9b6a4];
+
  for(let x=-220;x<=220;x+=40){
   for(let z=-220;z<=220;z+=40){
+
    if(Math.abs(x)<35||Math.abs(z)<35||z>85)continue;
+
+   // Subhadra Mall ke area ko khaali rakho
+   if(Math.abs(x-70)<48 && Math.abs(z-40)<38)continue;
+
    const h=12+Math.random()*35;
+
    createBuilding(
     x+(Math.random()-.5)*10,
     z+(Math.random()-.5)*10,
@@ -176,27 +201,314 @@ function createCity(){
     colors[Math.floor(Math.random()*colors.length)]
    );
   }
+}
+
+/* ---------------- SUBHADRA MALL 3D MODEL ---------------- */
+
+function mallBox(group,w,h,d,color,x,y,z,opts={}){
+ const mat=new THREE.MeshStandardMaterial({
+  color:color,
+  roughness:opts.roughness??.65,
+  metalness:opts.metalness??0,
+  transparent:opts.transparent??false,
+  opacity:opts.opacity??1,
+  side:THREE.DoubleSide
+ });
+
+ const mesh=new THREE.Mesh(
+  new THREE.BoxGeometry(w,h,d),
+  mat
+ );
+
+ mesh.position.set(x,y,z);
+ group.add(mesh);
+ return mesh;
+}
+
+function mallText(group,text,x,y,z,width,height,color="#ffffff"){
+ const canvas=document.createElement("canvas");
+ canvas.width=1024;
+ canvas.height=256;
+
+ const ctx=canvas.getContext("2d");
+ ctx.fillStyle="#172033";
+ ctx.fillRect(0,0,1024,256);
+
+ ctx.fillStyle=color;
+ ctx.font="bold 100px Arial";
+ ctx.textAlign="center";
+ ctx.textBaseline="middle";
+ ctx.fillText(text,512,128);
+
+ const texture=new THREE.CanvasTexture(canvas);
+
+ const sign=new THREE.Mesh(
+  new THREE.PlaneGeometry(width,height),
+  new THREE.MeshBasicMaterial({
+   map:texture,
+   transparent:true,
+   side:THREE.DoubleSide
+  })
+ );
+
+ sign.position.set(x,y,z);
+ group.add(sign);
+}
+
+function mallShop(group,name,x,z,color){
+ // Shop counter
+ mallBox(group,7,3,4,color,x,1.6,z);
+
+ // Shop display
+ mallBox(group,6,.3,.2,0xffffff,x,2.5,z+2.1);
+
+ mallText(
+  group,name,x,4,z+2.25,7,1.5
+ );
+}
+
+function createMallEscalator(group,x,z,y){
+ // Visual escalator structure
+ const ramp=mallBox(
+  group,4,.7,12,0x343a40,
+  x,y,z
+ );
+ ramp.rotation.x=-.48;
+
+ // Escalator side rails
+ for(const side of [-2.2,2.2]){
+  const rail=mallBox(
+   group,.25,1,12,0xaaaaaa,
+   x+side,y+.7,z
+  );
+  rail.rotation.x=-.48;
  }
 }
+
+function createSubhadraMall(){
+
+ mallGroup=new THREE.Group();
+
+ // Mall center position
+ mallGroup.position.set(70,0,40);
+ scene.add(mallGroup);
+
+ // Building dimensions: 64 x 46, three floors
+ const W=64;
+ const D=46;
+
+ // Ground floor base
+ mallBox(mallGroup,W,.8,D,0x777777,0,.4,0);
+
+ // First and second floor slabs
+ mallBox(mallGroup,W,.7,D,0x777777,0,8,0);
+ mallBox(mallGroup,W,.7,D,0x777777,0,16,0);
+
+ // Roof
+ mallBox(mallGroup,W,1,D,0x454c54,0,24,0);
+
+ // Side walls
+ mallBox(mallGroup,2,24,D,0xd4c5ad,-31,12,0);
+ mallBox(mallGroup,2,24,D,0xd4c5ad,31,12,0);
+
+ // Rear wall
+ mallBox(mallGroup,W,24,2,0xd8c8b3,0,12,-22);
+
+ // Front glass façade
+ const glass=new THREE.MeshStandardMaterial({
+  color:0x6cb9d7,
+  transparent:true,
+  opacity:.48,
+  metalness:.25,
+  roughness:.15,
+  side:THREE.DoubleSide
+ });
+
+ const frontGlass=new THREE.Mesh(
+  new THREE.BoxGeometry(58,22,.35),
+  glass
+ );
+ frontGlass.position.set(0,12,22);
+ mallGroup.add(frontGlass);
+
+ // Front stone columns
+ for(const x of [-30,-20,20,30]){
+  mallBox(mallGroup,2,24,2,0xd8c4a9,x,12,22);
+ }
+
+ // Floor divider bands
+ mallBox(mallGroup,64,.8,2,0xc5b69f,0,8,22);
+ mallBox(mallGroup,64,.8,2,0xc5b69f,0,16,22);
+
+ // Main entrance pillars
+ for(const x of [-9,9]){
+  mallBox(mallGroup,1.5,7,2,0xd8c4a9,x,3.8,22.5);
+ }
+
+ // Entrance canopy
+ mallBox(mallGroup,22,1.2,8,0x454c54,0,7.5,27);
+
+ // Main entrance doors
+ mallBox(mallGroup,5,5,.25,0x9dd9e8,0,2.8,22.4);
+
+ // Mall name sign
+ mallBox(mallGroup,36,3,.8,0x292f3a,0,23,23);
+ mallText(
+  mallGroup,"SUBHADRA MALL",
+  0,23.2,23.5,34,2.5,"#ff4444"
+ );
+
+ // Floor labels
+ mallText(mallGroup,"GROUND FLOOR",0,6,-21,18,2);
+ mallText(mallGroup,"FIRST FLOOR",0,14,-21,18,2);
+ mallText(mallGroup,"FOOD COURT + CINEMA",0,22,-21,28,2);
+
+ // Ground floor shops
+ mallShop(mallGroup,"RELIANCE SMART",-22,-12,0x244f9b);
+ mallShop(mallGroup,"FASHION STORE",-11,-12,0x9d315a);
+ mallShop(mallGroup,"DAILY NEEDS",11,-12,0x36845c);
+ mallShop(mallGroup,"SHOPPING",22,-12,0xb18a36);
+
+ // First floor shops
+ mallShop(mallGroup,"PANTALOONS",-22,-12,0x168caa);
+ mallShop(mallGroup,"ELECTRONICS",-11,-12,0x303f70);
+ mallShop(mallGroup,"LIFESTYLE",11,-12,0x995d35);
+ mallShop(mallGroup,"FASHION",22,-12,0x7c458f);
+
+ // Second floor food court and cinema
+ mallBox(mallGroup,23,5,9,0x6d4932,-17,19,-9);
+ mallText(mallGroup,"FOOD COURT",-17,20,-4.3,18,2);
+
+ mallBox(mallGroup,23,5,9,0x252b48,17,19,-9);
+ mallText(mallGroup,"CINEMA",-17+34,20,-4.3,18,2);
+
+ // Food court tables
+ for(let x=-25;x<=-9;x+=7){
+  for(let z=1;z<=10;z+=6){
+   mallBox(mallGroup,2,.4,2,0xe4d0a8,x,17.3,z);
+  }
+ }
+
+ // Escalators
+ createMallEscalator(mallGroup,-5,4,5);
+ createMallEscalator(mallGroup,5,4,13);
+
+ // Glass balcony rails
+ mallBox(mallGroup,58,1,1,0x9bd9e8,0,9,8);
+ mallBox(mallGroup,58,1,1,0x9bd9e8,0,17,8);
+
+ // Side windows
+ for(const side of [-1,1]){
+  for(let y of [4,12,20]){
+   for(let z of [-14,-5,5,14]){
+    mallBox(
+     mallGroup,.2,4,5,0x69b8d5,
+     side*31,y,z,
+     {transparent:true,opacity:.6}
+    );
+   }
+  }
+ }
+
+ // Roof air-conditioning units
+ for(let x=-20;x<=20;x+=12){
+  mallBox(mallGroup,5,2,4,0x858b91,x,25,0);
+ }
+
+ // Parking area to the right of mall
+ createMallParking();
+
+ // Trees and entrance landscaping
+ for(let x of [-25,-18,18,25]){
+  mallTree(mallGroup,x,29);
+ }
+
+ // Mall entrance road
+ mallBox(mallGroup,60,.12,9,0x34383d,0,.08,36);
+
+ // Entrance walkway
+ mallBox(mallGroup,24,.15,12,0xb9b5aa,0,.12,31);
+
+ // Parking boundary
+ mallBox(mallGroup,2,.5,45,0xaaaaaa,34,.25,0);
+}
+
+function mallTree(group,x,z){
+ const trunk=new THREE.Mesh(
+  new THREE.CylinderGeometry(.35,.5,3,7),
+  material(0x72502d)
+ );
+ trunk.position.set(x,1.5,z);
+ group.add(trunk);
+
+ const leaves=new THREE.Mesh(
+  new THREE.SphereGeometry(2.3,8,7),
+  material(0x247b39)
+ );
+ leaves.position.set(x,4,z);
+ group.add(leaves);
+}
+
+function createMallParking(){
+
+ const parking=new THREE.Group();
+ parking.position.set(112,0,40);
+ scene.add(parking);
+
+ // Parking ground
+ mallBox(parking,55,.15,60,0x34383d,0,.05,0);
+
+ // Parking bay lines
+ for(let x=-24;x<=24;x+=6){
+  mallBox(parking,.15,.04,42,0xffffff,x,.15,0);
+ }
+
+ // Parking rows
+ for(let z of [-22,22]){
+  mallBox(parking,52,.15,1,0xffffff,0,.16,z);
+ }
+
+ // Parked cars
+ const colors=[0xffffff,0x222222,0xc92e2e,0x2468c8,0xd6b33a];
+
+ for(let i=0;i<8;i++){
+  const car=createCar(
+   colors[i%colors.length],
+   0,0
+  );
+
+  car.scale.set(.55,.55,.55);
+  car.position.set(-21+(i%4)*14,0,-15+Math.floor(i/4)*30);
+  parking.add(car);
+ }
+}
+
+/* ---------------- OTHER LANDMARKS ---------------- */
+
 function addLandmark(name,x,z,color=0xe6b422){
  const group=new THREE.Group();
+
  const base=new THREE.Mesh(
   new THREE.BoxGeometry(32,12,24),
   material(color)
  );
  base.position.y=6;
  group.add(base);
+
  const roof=new THREE.Mesh(
   new THREE.BoxGeometry(34,2,26),
   material(0x343434)
  );
  roof.position.y=13;
  group.add(roof);
+
  group.position.set(x,0,z);
  scene.add(group);
 
  const canvas=document.createElement("canvas");
- canvas.width=512;canvas.height=128;
+ canvas.width=512;
+ canvas.height=128;
+
  const ctx=canvas.getContext("2d");
  ctx.fillStyle="#101827";
  ctx.fillRect(0,0,512,128);
@@ -204,56 +516,80 @@ function addLandmark(name,x,z,color=0xe6b422){
  ctx.font="bold 38px Arial";
  ctx.textAlign="center";
  ctx.fillText(name,256,78);
+
  const tex=new THREE.CanvasTexture(canvas);
+
  const label=new THREE.Mesh(
   new THREE.PlaneGeometry(32,8),
-  new THREE.MeshBasicMaterial({map:tex,transparent:true,side:THREE.DoubleSide})
+  new THREE.MeshBasicMaterial({
+   map:tex,
+   transparent:true,
+   side:THREE.DoubleSide
+  })
  );
+
  label.position.set(x,23,z);
  label.lookAt(camera.position);
  scene.add(label);
 }
+
 function createLandmarks(){
  addLandmark("PENCIL CHOWK",-70,80,0xe3c52c);
  addLandmark("CITY INN CHOWK",-10,80,0x3d92c9);
- addLandmark("SUBHADRA MALL",70,40,0xd85c5c);
  addLandmark("RAILWAY STATION",100,-100,0xd3a15a);
  addLandmark("NAKSHATRA GARDEN",-130,-100,0x54a86c);
  addLandmark("VIDYA PRATISHTHAN",120,160,0x9b83ce);
 }
+
+/* ---------------- TREES ---------------- */
+
 function createTrees(){
  for(let i=0;i<130;i++){
   const x=(Math.random()-.5)*WORLD;
   const z=(Math.random()-.5)*WORLD;
+
   if(Math.abs(x)<25||Math.abs(z)<25)continue;
+
+  // Keep the mall and its parking clear
+  if(Math.abs(x-70)<65 && Math.abs(z-40)<75)continue;
+
   const trunk=new THREE.Mesh(
    new THREE.CylinderGeometry(.6,.9,5,7),
    material(0x72502d)
   );
+
   trunk.position.set(x,2.5,z);
   scene.add(trunk);
+
   const leaves=new THREE.Mesh(
    new THREE.SphereGeometry(3.5,7,6),
    material(0x247b39)
   );
+
   leaves.position.set(x,7,z);
   scene.add(leaves);
  }
 }
+
+/* ---------------- VEHICLES ---------------- */
+
 function createCar(color,x,z){
  const group=new THREE.Group();
+
  const body=new THREE.Mesh(
   new THREE.BoxGeometry(7,2.3,12),
   material(color)
  );
  body.position.y=2;
  group.add(body);
+
  const top=new THREE.Mesh(
   new THREE.BoxGeometry(5,2,5),
   material(0x8bc8dc)
  );
  top.position.set(0,4,0);
  group.add(top);
+
  for(const wx of [-3.5,3.5]){
   for(const wz of [-4,4]){
    const wheel=new THREE.Mesh(
@@ -265,119 +601,192 @@ function createCar(color,x,z){
    group.add(wheel);
   }
  }
+
  group.position.set(x,0,z);
  scene.add(group);
  return group;
 }
+
 function createTraffic(){
  const colors=[0xe33b36,0xeeeeee,0x2468c8,0x222222,0xe2b82d];
+
  for(let i=0;i<10;i++){
   const car=createCar(colors[i%colors.length],-220+i*45,100);
   vehicles.push({mesh:car,speed:5+Math.random()*7});
  }
 }
+
+/* ---------------- PLAYER ---------------- */
+
 function createPlayer(){
  const group=new THREE.Group();
+
  const skin=material(0xc68d65);
  const shirt=material(0x2563eb);
  const pants=material(0x222b3b);
 
- const body=new THREE.Mesh(new THREE.BoxGeometry(2,3,1.2),shirt);
+ const body=new THREE.Mesh(
+  new THREE.BoxGeometry(2,3,1.2),shirt
+ );
  body.position.y=4;
  group.add(body);
 
- const head=new THREE.Mesh(new THREE.SphereGeometry(.85,12,10),skin);
+ const head=new THREE.Mesh(
+  new THREE.SphereGeometry(.85,12,10),skin
+ );
  head.position.y=6.2;
  group.add(head);
 
- const hair=new THREE.Mesh(new THREE.SphereGeometry(.87,12,8),material(0x25201c));
+ const hair=new THREE.Mesh(
+  new THREE.SphereGeometry(.87,12,8),
+  material(0x25201c)
+ );
  hair.scale.y=.45;
  hair.position.y=6.8;
  group.add(hair);
 
  const legs=[];
  for(const x of [-.55,.55]){
-  const leg=new THREE.Mesh(new THREE.BoxGeometry(.65,2.5,.7),pants);
+  const leg=new THREE.Mesh(
+   new THREE.BoxGeometry(.65,2.5,.7),pants
+  );
   leg.position.set(x,1.4,0);
   group.add(leg);
   legs.push(leg);
  }
+
  const arms=[];
  for(const x of [-1.3,1.3]){
-  const arm=new THREE.Mesh(new THREE.BoxGeometry(.55,2.5,.6),shirt);
+  const arm=new THREE.Mesh(
+   new THREE.BoxGeometry(.55,2.5,.6),shirt
+  );
   arm.position.set(x,4,0);
   group.add(arm);
   arms.push(arm);
  }
+
  group.userData={legs,arms};
  group.position.set(0,0,0);
  scene.add(group);
  return group;
 }
+
 function togglePlayer(){
  playerActive=!playerActive;
  controls.enabled=!playerActive;
+
  document.getElementById("status").textContent=
   playerActive?"Character Mode":"Free Camera";
 }
+
 function toggleCamera(){
  firstPerson=!firstPerson;
 }
+
 function resetPlayer(){
  player.position.set(0,0,0);
  yaw=Math.PI;
 }
+
+function focusMall(){
+ controls.enabled=true;
+ playerActive=false;
+
+ controls.target.set(70,10,40);
+ camera.position.set(130,85,145);
+ controls.update();
+
+ document.getElementById("status").textContent="Subhadra Mall View";
+}
+
 function setTime(){
  night=!night;
- scene.background=new THREE.Color(night?0x07152c:0x87ceeb);
- scene.fog.color.set(night?0x07152c:0x87ceeb);
+
+ scene.background=new THREE.Color(
+  night?0x07152c:0x87ceeb
+ );
+
+ scene.fog.color.set(
+  night?0x07152c:0x87ceeb
+ );
+
  scene.children.forEach(obj=>{
   if(obj.isDirectionalLight)obj.intensity=night?.35:2;
   if(obj.isHemisphereLight)obj.intensity=night?.45:2;
  });
 }
+
 function updatePlayer(dt){
  if(!playerActive)return;
- const forward=(keys.w||keys.arrowup?1:0)-(keys.s||keys.arrowdown?1:0);
- const turn=(keys.a||keys.arrowleft?1:0)-(keys.d||keys.arrowright?1:0);
+
+ const forward=
+  (keys.w||keys.arrowup?1:0)-
+  (keys.s||keys.arrowdown?1:0);
+
+ const turn=
+  (keys.a||keys.arrowleft?1:0)-
+  (keys.d||keys.arrowright?1:0);
+
  yaw+=turn*2.5*dt;
 
  const running=keys.shift;
  const speed=running?21:12;
+
  player.position.x+=Math.sin(yaw)*forward*speed*dt;
  player.position.z+=Math.cos(yaw)*forward*speed*dt;
 
- player.position.x=THREE.MathUtils.clamp(player.position.x,-WORLD/2,WORLD/2);
- player.position.z=THREE.MathUtils.clamp(player.position.z,-WORLD/2,WORLD/2);
+ player.position.x=THREE.MathUtils.clamp(
+  player.position.x,-WORLD/2,WORLD/2
+ );
+
+ player.position.z=THREE.MathUtils.clamp(
+  player.position.z,-WORLD/2,WORLD/2
+ );
+
  player.rotation.y=yaw;
 
  const moving=forward!==0;
  const swing=moving?Math.sin(performance.now()*.012)*.65:0;
+
  player.userData.legs[0].rotation.x=swing;
  player.userData.legs[1].rotation.x=-swing;
  player.userData.arms[0].rotation.x=-swing*.7;
  player.userData.arms[1].rotation.x=swing*.7;
 }
+
 function updateCamera(){
  if(playerActive){
   if(firstPerson){
-   camera.position.set(player.position.x,player.position.y+6.1,player.position.z);
+   camera.position.set(
+    player.position.x,
+    player.position.y+6.1,
+    player.position.z
+   );
+
    camera.rotation.set(0,yaw+Math.PI,0);
   }else{
    const distance=10;
+
    const target=new THREE.Vector3(
     player.position.x-Math.sin(yaw)*distance,
     7,
     player.position.z-Math.cos(yaw)*distance
    );
+
    camera.position.lerp(target,.15);
-   camera.lookAt(player.position.x,4,player.position.z);
+
+   camera.lookAt(
+    player.position.x,4,player.position.z
+   );
   }
  }
 }
+
 let previous=performance.now();
+
 function animate(){
  requestAnimationFrame(animate);
+
  const now=performance.now();
  const dt=Math.min((now-previous)/1000,.05);
  previous=now;
@@ -391,13 +800,16 @@ function animate(){
  });
 
  if(!playerActive)controls.update();
+
  renderer.render(scene,camera);
 }
+
 function resize(){
  camera.aspect=innerWidth/innerHeight;
  camera.updateProjectionMatrix();
  renderer.setSize(innerWidth,innerHeight);
 }
+
 init();
 </script>
 </body>
