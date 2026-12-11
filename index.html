@@ -1,0 +1,1860 @@
+!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Baramati 3D Photorealistic Game World</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #060911;
+            user-select: none;
+        }
+        #canvas-container {
+            width: 100vw;
+            height: 100vh;
+            position: relative;
+        }
+        .landmark-tag {
+            position: absolute;
+            transform: translate(-50%, -100%);
+            pointer-events: none;
+            transition: opacity 0.2s ease, transform 0.1s ease-out;
+            z-index: 15;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.9);
+        }
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        #minimap-canvas {
+            border-radius: 14px;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.75);
+        }
+    </style>
+</head>
+<body>
+
+<div id="canvas-container">
+    <!-- Loading Screen Overlay -->
+    <div id="loading-overlay" class="absolute inset-0 bg-slate-950 z-50 flex flex-col items-center justify-center text-white transition-opacity duration-700">
+        <div class="w-14 h-14 border-4 border-amber-500 border-t-transparent rounded-full animate-spin mb-4"></div>
+        <h2 class="text-xl font-bold tracking-wider text-amber-400">BUILDING BARAMATI 3D WORLD</h2>
+        <p class="text-xs text-slate-400 mt-1">Generating Real Architectural Facades, Roads & Landmarks...</p>
+    </div>
+
+    <!-- Floating 3D Landmark Labels -->
+    <div id="labels-container" class="absolute inset-0 pointer-events-none overflow-hidden"></div>
+
+    <!-- Top HUD Header -->
+    <div class="absolute top-3 left-3 right-3 sm:top-4 sm:left-4 sm:right-4 flex flex-wrap items-start justify-between gap-3 z-20 pointer-events-none">
+        <!-- Title & Coordinates -->
+        <div class="bg-slate-900/85 backdrop-blur-md border border-slate-700/70 text-white px-4 py-2.5 rounded-2xl shadow-2xl pointer-events-auto flex items-center gap-3">
+            <div class="relative flex h-3 w-3">
+                <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                <span class="relative inline-flex rounded-full h-3 w-3 bg-emerald-500"></span>
+            </div>
+            <div>
+                <h1 class="text-sm sm:text-base font-extrabold tracking-wide flex items-center gap-2">
+                    BARAMATI <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40">3D REAL WORLD</span>
+                </h1>
+                <p class="text-[11px] text-slate-400">18.1517° N, 74.5777° E • Satellite-Accurate Layout</p>
+            </div>
+        </div>
+
+        <!-- Right Controls: Time of Day & Labels -->
+        <div class="flex flex-wrap items-center gap-2 pointer-events-auto">
+            <!-- Time of Day Selector -->
+            <div class="bg-slate-900/85 backdrop-blur-md border border-slate-700/70 p-1 rounded-xl shadow-xl flex items-center gap-1">
+                <button data-time="day" class="time-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-500 text-slate-950 transition">☀️ Day</button>
+                <button data-time="sunset" class="time-btn px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:bg-slate-800 transition">🌅 Sunset</button>
+                <button data-time="night" class="time-btn px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:bg-slate-800 transition">🌙 Night</button>
+            </div>
+
+            <button id="toggle-labels-btn" class="bg-slate-900/85 hover:bg-slate-800 backdrop-blur-md border border-slate-700/70 text-slate-200 text-xs font-semibold px-3 py-2 rounded-xl shadow-xl transition active:scale-95">
+                🏷️ Labels: <span id="label-status" class="text-emerald-400">ON</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Live Radar Minimap (Top-Right below controls on desktop, hidden on tiny screens if needed) -->
+    <div class="hidden md:block absolute top-20 right-4 z-20 pointer-events-auto">
+        <div class="bg-slate-900/85 backdrop-blur-md border border-slate-700/80 p-1.5 rounded-2xl shadow-2xl">
+            <canvas id="minimap-canvas" width="160" height="160"></canvas>
+            <div class="flex items-center justify-between px-1.5 pt-1 text-[10px] text-slate-400 font-medium">
+                <span>N ↑ RADAR</span>
+                <span id="player-coords" class="text-amber-400">0, 0</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bottom Game Camera & Landmark Dock -->
+    <div class="absolute bottom-3 left-3 right-3 sm:bottom-5 sm:left-1/2 sm:-translate-x-1/2 sm:w-auto max-w-full z-20">
+        <div class="bg-slate-900/90 backdrop-blur-md border border-slate-700/80 p-2 rounded-2xl shadow-2xl flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <button data-preset="overview" class="preset-btn shrink-0 px-3 py-2 rounded-xl text-xs font-bold transition bg-amber-500 text-slate-950 shadow">
+                🗺️ Overview
+            </button>
+            <button data-preset="subhadra" class="preset-btn shrink-0 px-3 py-2 rounded-xl text-xs font-medium transition text-slate-200 hover:bg-slate-800">
+                🏬 Subhadra Mall
+            </button>
+            <button data-preset="pencil" class="preset-btn shrink-0 px-3 py-2 rounded-xl text-xs font-medium transition text-slate-200 hover:bg-slate-800">
+                ✏️ Pencil Chowk
+            </button>
+            <button data-preset="vp" class="preset-btn shrink-0 px-3 py-2 rounded-xl text-xs font-medium transition text-slate-200 hover:bg-slate-800">
+                🎓 VP Campus
+            </button>
+            <button data-preset="nakshatra" class="preset-btn shrink-0 px-3 py-2 rounded-xl text-xs font-medium transition text-slate-200 hover:bg-slate-800">
+                🌿 Nakshatra Garden
+            </button>
+            <button data-preset="stadium" class="preset-btn shrink-0 px-3 py-2 rounded-xl text-xs font-medium transition text-slate-200 hover:bg-slate-800">
+                🏟️ Ambedkar Stadium
+            </button>
+            <button data-preset="station" class="preset-btn shrink-0 px-3 py-2 rounded-xl text-xs font-medium transition text-slate-200 hover:bg-slate-800">
+                🚆 Railway Station
+            </button>
+            <button data-preset="lake" class="preset-btn shrink-0 px-3 py-2 rounded-xl text-xs font-medium transition text-slate-200 hover:bg-slate-800">
+                🏞️ Sunset Lake
+            </button>
+            <button data-preset="karha" class="preset-btn shrink-0 px-3 py-2 rounded-xl text-xs font-medium transition text-slate-200 hover:bg-slate-800">
+                🌊 Karha River
+            </button>
+            <button id="drive-cam-btn" class="shrink-0 px-3 py-2 rounded-xl text-xs font-bold transition bg-emerald-600 hover:bg-emerald-500 text-white shadow flex items-center gap-1">
+                🚗 Street Drive Cam
+            </button>
+        </div>
+        <div class="text-center text-[11px] text-slate-300/90 mt-1.5 drop-shadow font-medium">
+            🖱️ Drag: Rotate • Scroll: Zoom • Right-Drag: Pan • <span class="text-amber-400">W A S D / Arrows</span>: Fly & Walk
+        </div>
+    </div>
+</div>
+
+<script>
+/**
+ * BARAMATI 3D PHOTOREALISTIC GAME MAP
+ * Satellite-matched coordinates (World Scale: 600 x 520 units)
+ * - West: Karha River (NW to SE), Kasba Peth, Sant Sawta Mali Rd, Pune-Baramati Rd Bridge
+ * - Central-South: Bhigwan Chowk, Station Rd, Dr. Babasaheb Ambedkar Stadium, Baramati Railway Station
+ * - Central-North: Sunset Lake, Nira Left Canal, Tuljaram Chaturchand (TC) College
+ * - Diagonal Artery: Baramati-Bhigwan Rd (NH 965G) running SW -> NE
+ * - North-East: Subhadra Mall (Triangular), Pencil Chowk, Vidya Pratishthan (VP) Campus, Nakshatra Garden, Baramati MIDC
+ */
+
+let scene, camera, renderer, controls;
+let sunLight, hemiLight, ambientLight;
+let timeMode = 'day';
+let showLabels = true;
+let driveCamActive = false;
+
+// Animated collections
+const waterMeshes = [];
+const vehicles = [];
+const streetLamps = [];
+const landmarkTags = [];
+const nightWindowMaterials = [];
+const treesInstancedData = [];
+
+// Smooth fly-to state
+let targetCamPos = null;
+let targetLookAt = null;
+
+// Keyboard movement state
+const keysPressed = {};
+
+// Satellite-Accurate Camera Presets
+const PRESETS = {
+    overview:  { pos: { x: 0, y: 230, z: 250 },   target: { x: 10, y: 0, z: 0 } },
+    subhadra:  { pos: { x: 35, y: 34, z: -20 },   target: { x: 68, y: 6, z: -55 } },
+    pencil:    { pos: { x: 68, y: 28, z: -48 },   target: { x: 96, y: 5, z: -76 } },
+    vp:        { pos: { x: 115, y: 62, z: -30 },  target: { x: 165, y: 4, z: -75 } },
+    nakshatra: { pos: { x: 115, y: 48, z: 25 },   target: { x: 145, y: 2, z: -15 } },
+    stadium:   { pos: { x: -45, y: 42, z: 115 },  target: { x: -20, y: 4, z: 75 } },
+    station:   { pos: { x: -35, y: 35, z: 5 },    target: { x: -5, y: 4, z: -25 } },
+    lake:      { pos: { x: -135, y: 45, z: -60 }, target: { x: -95, y: 2, z: -95 } },
+    karha:     { pos: { x: -185, y: 50, z: 85 },  target: { x: -145, y: 3, z: 45 } }
+};
+
+// Procedural Facade Textures Cache
+const facadeTextures = {};
+
+window.onload = function () {
+    generateProceduralTextures();
+    initThreeJS();
+    buildSatelliteGround();
+    buildWaterBodies();
+    buildRoadNetwork();
+    buildSubhadraMall();
+    buildPencilChowk();
+    buildVidyaPratishthan();
+    buildNakshatraGarden();
+    buildAmbedkarStadium();
+    buildRailwayStation();
+    buildTCCollegeAndMIDC();
+    buildRealisticCityBlocks();
+    populateTrees();
+    spawnTraffic();
+    setupControls();
+
+    // Hide loading screen smoothly
+    setTimeout(() => {
+        const loader = document.getElementById('loading-overlay');
+        loader.style.opacity = '0';
+        setTimeout(() => loader.remove(), 700);
+    }, 450);
+
+    animate();
+};
+
+/**
+ * 1. PROCEDURAL HIGH-RES ARCHITECTURAL TEXTURES (Windows, Concrete, Glass, Terracotta, Signage)
+ */
+function generateProceduralTextures() {
+    // Helper to create canvas texture
+    function makeTex(w, h, drawFn, repeatX = 1, repeatY = 1) {
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        drawFn(ctx, w, h);
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(repeatX, repeatY);
+        return tex;
+    }
+
+    // A. Modern Commercial Glass Curtain Wall (Subhadra Mall, IT Parks)
+    facadeTextures.glassDay = makeTex(256, 256, (ctx, w, h) => {
+        ctx.fillStyle = '#1e3a5f';
+        ctx.fillRect(0, 0, w, h);
+        // Glass panes
+        for (let y = 0; y < h; y += 32) {
+            for (let x = 0; x < w; x += 32) {
+                const grad = ctx.createLinearGradient(x, y, x + 30, y + 30);
+                grad.addColorStop(0, '#38bdf8');
+                grad.addColorStop(0.5, '#0284c7');
+                grad.addColorStop(1, '#0369a1');
+                ctx.fillStyle = grad;
+                ctx.fillRect(x + 2, y + 2, 28, 28);
+                // Reflection streak
+                ctx.fillStyle = 'rgba(255,255,255,0.22)';
+                ctx.fillRect(x + 4, y + 4, 8, 24);
+            }
+        }
+    }, 2, 2);
+
+    facadeTextures.glassEmissive = makeTex(256, 256, (ctx, w, h) => {
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, w, h);
+        for (let y = 0; y < h; y += 32) {
+            for (let x = 0; x < w; x += 32) {
+                if ((x + y) % 64 === 0) {
+                    ctx.fillStyle = '#fde68a';
+                    ctx.fillRect(x + 3, y + 3, 26, 26);
+                }
+            }
+        }
+    }, 2, 2);
+
+    // B. Indian Apartment / Residential Plaster & Balcony Windows
+    const aptPalettes = [
+        { wall: '#f5efe6', trim: '#d6ccc2' },
+        { wall: '#fef3c7', trim: '#f59e0b' },
+        { wall: '#e2e8f0', trim: '#64748b' },
+        { wall: '#ffedd5', trim: '#ea580c' },
+        { wall: '#e0f2fe', trim: '#0284c7' }
+    ];
+
+    facadeTextures.apartments = aptPalettes.map((pal, idx) => {
+        const map = makeTex(256, 256, (ctx, w, h) => {
+            ctx.fillStyle = pal.wall;
+            ctx.fillRect(0, 0, w, h);
+            // Subtle plaster grain
+            ctx.fillStyle = 'rgba(0,0,0,0.03)';
+            for (let i = 0; i < 400; i++) {
+                ctx.fillRect(Math.random() * w, Math.random() * h, 2, 2);
+            }
+            // Floor bands
+            for (let y = 0; y < h; y += 64) {
+                ctx.fillStyle = pal.trim;
+                ctx.fillRect(0, y + 58, w, 6);
+                // Windows & Balconies
+                for (let x = 16; x < w; x += 64) {
+                    // Window recess
+                    ctx.fillStyle = '#1e293b';
+                    ctx.fillRect(x, y + 14, 34, 32);
+                    // Window glass
+                    ctx.fillStyle = '#475569';
+                    ctx.fillRect(x + 2, y + 16, 14, 28);
+                    ctx.fillRect(x + 18, y + 16, 14, 28);
+                    // Sunshade chhajja
+                    ctx.fillStyle = pal.trim;
+                    ctx.fillRect(x - 3, y + 10, 40, 4);
+                }
+            }
+        }, 1, 1);
+
+        const emissive = makeTex(256, 256, (ctx, w, h) => {
+            ctx.fillStyle = '#000000';
+            ctx.fillRect(0, 0, w, h);
+            for (let y = 0; y < h; y += 64) {
+                for (let x = 16; x < w; x += 64) {
+                    // Deterministic lit windows
+                    if (((x * 3 + y * 7 + idx * 13) % 5) < 2) {
+                        ctx.fillStyle = '#fbbf24';
+                        ctx.fillRect(x + 2, y + 16, 14, 28);
+                        ctx.fillRect(x + 18, y + 16, 14, 28);
+                    }
+                }
+            }
+        }, 1, 1);
+
+        return { map, emissive };
+    });
+
+    // C. Institutional Terracotta & Cream (Vidya Pratishthan & TC College)
+    facadeTextures.college = makeTex(256, 256, (ctx, w, h) => {
+        ctx.fillStyle = '#f8f4e8';
+        ctx.fillRect(0, 0, w, h);
+        // Brick pillars
+        ctx.fillStyle = '#b45309';
+        for (let x = 0; x < w; x += 64) {
+            ctx.fillRect(x, 0, 10, h);
+        }
+        // Corridor arches & windows
+        for (let y = 0; y < h; y += 64) {
+            ctx.fillStyle = '#92400e';
+            ctx.fillRect(0, y + 56, w, 8);
+            for (let x = 14; x < w; x += 64) {
+                ctx.fillStyle = '#1e293b';
+                ctx.fillRect(x, y + 12, 42, 36);
+            }
+        }
+    }, 2, 1);
+
+    // D. Signage Texture Generator
+    facadeTextures.createSign = function (text, bgColor, textColor) {
+        return makeTex(512, 96, (ctx, w, h) => {
+            ctx.fillStyle = bgColor;
+            ctx.fillRect(0, 0, w, h);
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 6;
+            ctx.strokeRect(4, 4, w - 8, h - 8);
+            ctx.fillStyle = textColor;
+            ctx.font = 'bold 42px Inter, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(text, w / 2, h / 2);
+        }, 1, 1);
+    };
+}
+
+/**
+ * 2. THREE.JS SCENE, CAMERA, RENDERER & LIGHTING SETUP
+ */
+function initThreeJS() {
+    const container = document.getElementById('canvas-container');
+
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x8ecae6);
+    scene.fog = new THREE.FogExp2(0x8ecae6, 0.0014);
+
+    camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.5, 1400);
+    camera.position.set(PRESETS.overview.pos.x, PRESETS.overview.pos.y, PRESETS.overview.pos.z);
+
+    renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    container.appendChild(renderer.domElement);
+
+    controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.maxPolarAngle = Math.PI / 2 - 0.03;
+    controls.minDistance = 8;
+    controls.maxDistance = 480;
+    controls.target.set(PRESETS.overview.target.x, 0, PRESETS.overview.target.z);
+
+    controls.addEventListener('start', () => {
+        targetCamPos = null;
+        targetLookAt = null;
+        if (driveCamActive) toggleDriveCam(false);
+    });
+
+    // Lighting
+    hemiLight = new THREE.HemisphereLight(0xf0f9ff, 0x57534e, 0.7);
+    scene.add(hemiLight);
+
+    sunLight = new THREE.DirectionalLight(0xfffbeb, 1.3);
+    sunLight.position.set(160, 240, 140);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.width = 2048;
+    sunLight.shadow.mapSize.height = 2048;
+    sunLight.shadow.camera.near = 20;
+    sunLight.shadow.camera.far = 650;
+    const d = 240;
+    sunLight.shadow.camera.left = -d;
+    sunLight.shadow.camera.right = d;
+    sunLight.shadow.camera.top = d;
+    sunLight.shadow.camera.bottom = -d;
+    sunLight.shadow.bias = -0.0005;
+    scene.add(sunLight);
+
+    window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+}
+
+/**
+ * 3. SATELLITE-MATCHED TERRAIN & GROUND ZONES
+ */
+function buildSatelliteGround() {
+    // Base Earth Slab (640 x 560)
+    const baseGeo = new THREE.BoxGeometry(640, 6, 560);
+    const baseMat = new THREE.MeshStandardMaterial({ color: 0x8c7b6b, roughness: 0.95 });
+    const base = new THREE.Mesh(baseGeo, baseMat);
+    base.position.y = -3;
+    base.receiveShadow = true;
+    scene.add(base);
+
+    // Satellite Ground Texture Canvas (matches real Baramati soil, urban concrete, and greenery)
+    const gCanvas = document.createElement('canvas');
+    gCanvas.width = 1024;
+    gCanvas.height = 1024;
+    const ctx = gCanvas.getContext('2d');
+
+    // Warm Deccan soil/urban base
+    ctx.fillStyle = '#9c8c7a';
+    ctx.fillRect(0, 0, 1024, 1024);
+
+    // Agricultural Green Belt on West (Kasba outskirts) & Far East
+    ctx.fillStyle = '#5a7d3c';
+    ctx.fillRect(0, 0, 210, 1024);
+    ctx.fillRect(880, 0, 144, 1024);
+    ctx.fillRect(0, 860, 1024, 164);
+
+    // Farm plot patches
+    const patchColors = ['#4d7c0f', '#65a30d', '#78716c', '#857766', '#3f6212'];
+    for (let i = 0; i < 160; i++) {
+        ctx.fillStyle = patchColors[i % patchColors.length];
+        const px = Math.random() < 0.6 ? Math.random() * 200 : 860 + Math.random() * 150;
+        const py = Math.random() * 1024;
+        ctx.fillRect(px, py, 25 + Math.random() * 45, 20 + Math.random() * 40);
+    }
+
+    // Urban Concrete Density Zones (Old Town, Vasant Nagar, Sapana Nagar, Suryanagari, MIDC)
+    ctx.fillStyle = '#a8a29e';
+    ctx.beginPath();
+    ctx.ellipse(460, 520, 290, 240, -0.3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Lush Green Vidya Pratishthan & Nakshatra Udyan Belt (North-East Quadrant)
+    ctx.fillStyle = '#3f6e28';
+    ctx.beginPath();
+    ctx.ellipse(750, 360, 150, 145, 0.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    const groundTex = new THREE.CanvasTexture(gCanvas);
+    const groundPlane = new THREE.Mesh(
+        new THREE.PlaneGeometry(640, 560),
+        new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.92 })
+    );
+    groundPlane.rotation.x = -Math.PI / 2;
+    groundPlane.position.y = 0.02;
+    groundPlane.receiveShadow = true;
+    scene.add(groundPlane);
+}
+
+/**
+ * 4. KARHA RIVER, NIRA LEFT CANAL & SUNSET LAKE (Exact Satellite Flow)
+ */
+function buildWaterBodies() {
+    const waterMat = new THREE.MeshStandardMaterial({
+        color: 0x1d6373,
+        roughness: 0.18,
+        metalness: 0.45
+    });
+
+    // Helper to build curved water channel
+    function buildCurvedWater(pointsArr, width, yPos = 0.14) {
+        const curve = new THREE.CatmullRomCurve3(pointsArr);
+        const pts = curve.getPoints(90);
+        const group = new THREE.Group();
+
+        for (let i = 0; i < pts.length - 1; i++) {
+            const p1 = pts[i];
+            const p2 = pts[i + 1];
+            const len = p1.distanceTo(p2);
+            const ang = Math.atan2(p2.x - p1.x, p2.z - p1.z);
+
+            // Stone/earth embankment
+            const bank = new THREE.Mesh(
+                new THREE.BoxGeometry(width + 3.6, 0.22, len + 1.2),
+                new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.9 })
+            );
+            bank.position.set((p1.x + p2.x) / 2, 0.05, (p1.z + p2.z) / 2);
+            bank.rotation.y = ang;
+            group.add(bank);
+
+            // Water surface
+            const water = new THREE.Mesh(
+                new THREE.BoxGeometry(width, 0.28, len + 1.2),
+                waterMat
+            );
+            water.position.set((p1.x + p2.x) / 2, yPos, (p1.z + p2.z) / 2);
+            water.rotation.y = ang;
+            group.add(water);
+            waterMeshes.push(water);
+        }
+        scene.add(group);
+    }
+
+    // A. KARHA RIVER (Flowing NW -> SE separating Kasba Peth from Old Baramati)
+    buildCurvedWater([
+        new THREE.Vector3(-230, 0, -240),
+        new THREE.Vector3(-195, 0, -130),
+        new THREE.Vector3(-175, 0, -25),
+        new THREE.Vector3(-160, 0, 55),
+        new THREE.Vector3(-135, 0, 145),
+        new THREE.Vector3(-95,  0, 260)
+    ], 15);
+
+    addTag("🌊 Karha River (कऱ्हा नदी)", -162, 6, 45, "bg-cyan-950/90 border-cyan-400");
+    addTag("🏘️ Kasba Peth (कसबा पेठ)", -205, 6, 95, "bg-stone-900/90 border-stone-400");
+
+    // Bridges across Karha River
+    createBridge(-178, -32, -0.22, 22, 7.5); // Pune-Baramati Rd Bridge (near Mahatma Phule Chowk)
+    createBridge(-145, 118, -0.35, 22, 7.5); // Annabhau Sathe Chowk / Kasba Bridge
+
+    // B. SUNSET LAKE (North-West of TC College)
+    const lakeShape = new THREE.Shape();
+    lakeShape.moveTo(-115, -110);
+    lakeShape.quadraticCurveTo(-82, -115, -75, -88);
+    lakeShape.quadraticCurveTo(-85, -68, -112, -75);
+    lakeShape.quadraticCurveTo(-125, -92, -115, -110);
+
+    const lakeGeo = new THREE.ExtrudeGeometry(lakeShape, { depth: 0.25, bevelEnabled: false });
+    const lakeMesh = new THREE.Mesh(lakeGeo, waterMat);
+    lakeMesh.rotation.x = Math.PI / 2;
+    lakeMesh.position.y = 0.28;
+    scene.add(lakeMesh);
+    waterMeshes.push(lakeMesh);
+
+    // Sunset Lake Promenade & Viewing Gazebo
+    const gazebo = new THREE.Mesh(
+        new THREE.CylinderGeometry(3.2, 3.5, 3.5, 8),
+        new THREE.MeshStandardMaterial({ color: 0xfef3c7 })
+    );
+    gazebo.position.set(-108, 1.8, -82);
+    gazebo.castShadow = true;
+    scene.add(gazebo);
+    addTag("🏞️ Sunset Lake", -96, 7, -92, "bg-teal-900/90 border-teal-400");
+
+    // C. NIRA LEFT CANAL (Curving from Sunset Lake past Clock Tower Park & Garud Garden)
+    buildCurvedWater([
+        new THREE.Vector3(-260, 0, -145),
+        new THREE.Vector3(-140, 0, -125),
+        new THREE.Vector3(-82,  0, -90),
+        new THREE.Vector3(-42,  0, -25),
+        new THREE.Vector3(-25,  0, 15),
+        new THREE.Vector3(45,   0, 2),
+        new THREE.Vector3(165,  0, -18),
+        new THREE.Vector3(280,  0, 35)
+    ], 6.5, 0.16);
+
+    addTag("💧 Nira Left Canal", 25, 5, 4, "bg-sky-900/90 border-sky-400");
+}
+
+function createBridge(x, z, rotY, length, width) {
+    const g = new THREE.Group();
+    g.position.set(x, 1.3, z);
+    g.rotation.y = rotY;
+
+    const deck = new THREE.Mesh(
+        new THREE.BoxGeometry(length, 0.75, width),
+        new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7 })
+    );
+    deck.castShadow = true;
+    deck.receiveShadow = true;
+    g.add(deck);
+
+    // Concrete Parapet Rails
+    [-width / 2 + 0.3, width / 2 - 0.3].forEach(rz => {
+        const rail = new THREE.Mesh(
+            new THREE.BoxGeometry(length, 0.85, 0.45),
+            new THREE.MeshStandardMaterial({ color: 0xe2e8f0 })
+        );
+        rail.position.set(0, 0.7, rz);
+        g.add(rail);
+    });
+
+    scene.add(g);
+}
+
+/**
+ * 5. REAL SATELLITE ROAD NETWORK (NH 965G, Station Rd, TC College Rd, Jalochi Rd, Ga.Di.Ma. Rd)
+ */
+const roadPathsForTraffic = [];
+
+function buildRoadNetwork() {
+    const asphaltMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
+    const dividerMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+    const medianMat = new THREE.MeshStandardMaterial({ color: 0x15803d });
+
+    function addRoad(points, width = 7, hasMedian = false, recordTraffic = false) {
+        if (recordTraffic) {
+            roadPathsForTraffic.push(points.map(p => new THREE.Vector3(p[0], 0.4, p[1])));
+        }
+
+        for (let i = 0; i < points.length - 1; i++) {
+            const [x1, z1] = points[i];
+            const [x2, z2] = points[i + 1];
+            const dx = x2 - x1;
+            const dz = z2 - z1;
+            const len = Math.hypot(dx, dz);
+            const ang = Math.atan2(dx, dz);
+            const cx = (x1 + x2) / 2;
+            const cz = (z1 + z2) / 2;
+
+            // Asphalt Surface
+            const road = new THREE.Mesh(new THREE.BoxGeometry(width, 0.16, len + 1.2), asphaltMat);
+            road.position.set(cx, 0.1, cz);
+            road.rotation.y = ang;
+            road.receiveShadow = true;
+            scene.add(road);
+
+            if (hasMedian) {
+                // Green central median with street lamps (NH 965G Highway style)
+                const med = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.32, len), medianMat);
+                med.position.set(cx, 0.18, cz);
+                med.rotation.y = ang;
+                scene.add(med);
+
+                // Add Street Lamps along Highway
+                const lampCount = Math.floor(len / 36);
+                for (let l = 1; l <= lampCount; l++) {
+                    const t = l / (lampCount + 1);
+                    addStreetLamp(x1 + dx * t, z1 + dz * t);
+                }
+            } else {
+                const line = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.18, len * 0.94), dividerMat);
+                line.position.set(cx, 0.12, cz);
+                line.rotation.y = ang;
+                scene.add(line);
+            }
+        }
+    }
+
+    // 1. BARAMATI-BHIGWAN RD (NH 965G) - Main Diagonal Highway SW -> NE
+    addRoad([
+        [-195, 220],
+        [-145, 118],
+        [-75,  88],
+        [-28,  22],
+        [45,   -42],
+        [96,   -76],  // Pencil Chowk
+        [175,  -150],
+        [265,  -235]
+    ], 10.5, true, true);
+    addTag("🛣️ Baramati-Bhigwan Rd (NH 965G)", 42, 4, -38, "bg-amber-950/90 border-amber-400");
+
+    // 2. STATION ROAD & BHIGWAN CHOWK -> INDAPUR RD
+    addRoad([
+        [-115, 68],
+        [-65,  48],
+        [-28,  22],  // Bhigwan Chowk
+        [35,   75],
+        [145,  82],
+        [275,  125]
+    ], 7.5, false, true);
+    addTag("🛣️ Station Rd", -68, 4, 48, "bg-slate-900/85 border-slate-500");
+
+    // 3. PUNE-BARAMATI RD & PATAS RD
+    addRoad([
+        [-265, -55],
+        [-178, -32], // Karha Bridge
+        [-115, -18],
+        [-65,  -22],
+        [-28,  22]
+    ], 7.2, false, true);
+    addTag("🛣️ Pune-Baramati Rd", -142, 4, -24, "bg-slate-900/85 border-slate-500");
+
+    // 4. TC COLLEGE RD & TANDULWADI RD
+    addRoad([
+        [-115, -18],
+        [-105, -75],
+        [-55,  -85],
+        [12,   -72],
+        [45,   -42]
+    ], 6.5, false, false);
+    addTag("🛣️ TC College Rd", -62, 4, -84, "bg-slate-900/85 border-slate-500");
+
+    // 5. GA.DI.MA. AUDITORIUM RD & NAKSHATRA UDYAN RD (Through VP Campus)
+    addRoad([
+        [96,  -76], // Pencil Chowk
+        [145, -45],
+        [195, -15],
+        [265, 25]
+    ], 7.2, true, true);
+    addTag("🛣️ Ga.Di.Ma. Auditorium Rd", 148, 4, -44, "bg-slate-900/85 border-slate-500");
+
+    // 6. JALOCHI ROAD (North-South artery bordering Nakshatra Garden)
+    addRoad([
+        [165, -75],
+        [135, -35],
+        [118, 25],
+        [112, 115]
+    ], 6.8, false, true);
+    addTag("🛣️ Jalochi Rd", 118, 4, 15, "bg-slate-900/85 border-slate-500");
+
+    // 7. SANT SAWTA MALI RD (Kasba Peth West Bank)
+    addRoad([
+        [-205, -110],
+        [-192, -10],
+        [-178, 85],
+        [-165, 165]
+    ], 6.0, false, false);
+
+    // 8. CANAL ROAD & POST OFFICE ROAD
+    addRoad([
+        [-28, 22],
+        [45,  8],
+        [125, -8]
+    ], 6.0, false, false);
+}
+
+function addStreetLamp(x, z) {
+    const pole = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.12, 0.18, 5.5, 6),
+        new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7 })
+    );
+    pole.position.set(x, 2.75, z);
+    scene.add(pole);
+
+    const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+    const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.2, 0.4), bulbMat);
+    bulb.position.set(x, 5.5, z);
+    scene.add(bulb);
+
+    streetLamps.push({ bulbMat });
+}
+
+/**
+ * 6. LANDMARK 1: SUBHADRA MALL & RELIANCE SMART SUPERSTORE (Triangular Modern Complex)
+ */
+function buildSubhadraMall() {
+    const mallGroup = new THREE.Group();
+    // Positioned right along Baramati-Bhigwan Rd (NH 965G) South-West of Pencil Chowk
+    mallGroup.position.set(68, 0.2, -55);
+    mallGroup.rotation.y = -0.68;
+
+    // Paved Plaza & Parking Lot
+    const plaza = new THREE.Mesh(
+        new THREE.BoxGeometry(34, 0.25, 28),
+        new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.85 })
+    );
+    plaza.receiveShadow = true;
+    mallGroup.add(plaza);
+
+    // Distinctive Triangular Wedge Mall Building (Matching Satellite Shape!)
+    const triShape = new THREE.Shape();
+    triShape.moveTo(-13, -10);
+    triShape.lineTo(14, -10);
+    triShape.lineTo(-4, 11);
+    triShape.closePath();
+
+    const extrudeSettings = { depth: 11.5, bevelEnabled: true, bevelThickness: 0.3, bevelSize: 0.3, bevelSegments: 2 };
+    const mallGeo = new THREE.ExtrudeGeometry(triShape, extrudeSettings);
+
+    const glassMat = new THREE.MeshStandardMaterial({
+        map: facadeTextures.glassDay,
+        emissiveMap: facadeTextures.glassEmissive,
+        emissive: new THREE.Color(0xfde68a),
+        emissiveIntensity: 0,
+        roughness: 0.15,
+        metalness: 0.75
+    });
+    nightWindowMaterials.push(glassMat);
+
+    const mallMesh = new THREE.Mesh(mallGeo, glassMat);
+    mallMesh.rotation.x = -Math.PI / 2;
+    mallMesh.position.y = 0.25;
+    mallMesh.castShadow = true;
+    mallMesh.receiveShadow = true;
+    mallGroup.add(mallMesh);
+
+    // Concrete Roof Parapet & HVAC Units
+    const roofCap = new THREE.Mesh(
+        new THREE.ExtrudeGeometry(triShape, { depth: 0.6, bevelEnabled: false }),
+        new THREE.MeshStandardMaterial({ color: 0xe2e8f0 })
+    );
+    roofCap.rotation.x = -Math.PI / 2;
+    roofCap.position.y = 11.8;
+    mallGroup.add(roofCap);
+
+    // Rooftop AC Chillers
+    [[-4, -4], [3, -5], [-2, 2]].forEach(([hx, hz]) => {
+        const hvac = new THREE.Mesh(
+            new THREE.BoxGeometry(2.4, 1.4, 1.8),
+            new THREE.MeshStandardMaterial({ color: 0x94a3b8 })
+        );
+        hvac.position.set(hx, 13.0, hz);
+        hvac.castShadow = true;
+        mallGroup.add(hvac);
+    });
+
+    // Glowing "SUBHADRA MALL" Facade Billboard
+    const signTex = facadeTextures.createSign("SUBHADRA MALL • RELIANCE SMART", "#0f172a", "#38bdf8");
+    const signBoard = new THREE.Mesh(
+        new THREE.BoxGeometry(16, 2.4, 0.4),
+        new THREE.MeshBasicMaterial({ map: signTex })
+    );
+    signBoard.position.set(0.5, 10.2, 10.3);
+    mallGroup.add(signBoard);
+
+    // Parked Cars in Mall Parking Lot
+    const carColors = [0xef4444, 0xffffff, 0x3b82f6, 0xf59e0b, 0x10b981];
+    for (let c = 0; c < 6; c++) {
+        const car = createSimpleCarMesh(carColors[c % carColors.length]);
+        car.position.set(-12 + c * 4.5, 0.5, 11.5);
+        mallGroup.add(car);
+    }
+
+    scene.add(mallGroup);
+    addTag("🏬 Subhadra Mall & Reliance SMART", 68, 17, -55, "bg-sky-950/95 border-sky-400 font-bold");
+}
+
+/**
+ * 7. LANDMARK 2: PENCIL CHOWK & CHANDUKAKA SARAF SHOWROOM
+ */
+function buildPencilChowk() {
+    const chowk = new THREE.Group();
+    chowk.position.set(96, 0.2, -76);
+
+    // Landscaped Roundabout Island
+    const curb = new THREE.Mesh(
+        new THREE.CylinderGeometry(7.5, 8.2, 0.55, 32),
+        new THREE.MeshStandardMaterial({ color: 0xf8fafc })
+    );
+    curb.receiveShadow = true;
+    chowk.add(curb);
+
+    const lawn = new THREE.Mesh(
+        new THREE.CylinderGeometry(6.4, 6.4, 0.7, 32),
+        new THREE.MeshStandardMaterial({ color: 0x16a34a })
+    );
+    chowk.add(lawn);
+
+    // Stepped Pedestal
+    const ped = new THREE.Mesh(
+        new THREE.CylinderGeometry(2.0, 2.5, 2.2, 16),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b })
+    );
+    ped.position.y = 1.2;
+    ped.castShadow = true;
+    chowk.add(ped);
+
+    // Iconic Giant Hexagonal Pencil Tower
+    const body = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.95, 0.95, 12.5, 6),
+        new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.25, metalness: 0.2 })
+    );
+    body.position.y = 8.4;
+    body.castShadow = true;
+    chowk.add(body);
+
+    // Wood Cone & Graphite Tip
+    const cone = new THREE.Mesh(
+        new THREE.ConeGeometry(0.95, 2.5, 6),
+        new THREE.MeshStandardMaterial({ color: 0xfde68a })
+    );
+    cone.position.y = 15.9;
+    chowk.add(cone);
+
+    const tip = new THREE.Mesh(
+        new THREE.ConeGeometry(0.32, 0.9, 6),
+        new THREE.MeshStandardMaterial({ color: 0x090d16 })
+    );
+    tip.position.y = 16.8;
+    chowk.add(tip);
+
+    scene.add(chowk);
+    addTag("✏️ Pencil Chowk (पेंसिल चौक)", 96, 20, -76, "bg-amber-600/95 border-amber-200 font-bold");
+
+    // Chandukaka Saraf & Sons Showroom nearby (South of Pencil Chowk)
+    const saraf = createDetailedBuilding({
+        x: 84, z: -48, w: 12, d: 9, h: 10, rotY: -0.68,
+        isGlass: true,
+        signText: "CHANDUKAKA SARAF & SONS",
+        signBg: "#7f1d1d",
+        signFg: "#fde047"
+    });
+    scene.add(saraf);
+}
+
+/**
+ * 8. LANDMARK 3: VIDYA PRATISHTHAN (VP) CAMPUS (Kamalnayan Bajaj College, Arts/Science, Grounds)
+ */
+function buildVidyaPratishthan() {
+    const vpGroup = new THREE.Group();
+    vpGroup.position.set(165, 0.2, -78);
+
+    // 1. Vidyanagari Play Ground & Ajit Dada Pawar Memorial (Reddish Deccan Soil Ground)
+    const mainGround = new THREE.Mesh(
+        new THREE.BoxGeometry(42, 0.25, 34),
+        new THREE.MeshStandardMaterial({ color: 0xb4694e, roughness: 0.95 })
+    );
+    mainGround.position.set(-12, 0.1, -6);
+    mainGround.rotation.y = -0.45;
+    mainGround.receiveShadow = true;
+    vpGroup.add(mainGround);
+
+    // White Running Track Border on Ground
+    const trackRing = new THREE.Mesh(
+        new THREE.RingGeometry(11, 12.2, 32),
+        new THREE.MeshBasicMaterial({ color: 0xf8fafc, side: THREE.DoubleSide })
+    );
+    trackRing.rotation.x = -Math.PI / 2;
+    trackRing.position.set(-12, 0.26, -6);
+    vpGroup.add(trackRing);
+
+    // Ajit Dada Pawar Memorial Pavilion
+    const memorial = new THREE.Mesh(
+        new THREE.CylinderGeometry(3.2, 3.8, 4.2, 16),
+        new THREE.MeshStandardMaterial({ color: 0xf8fafc })
+    );
+    memorial.position.set(-24, 2.1, -14);
+    memorial.castShadow = true;
+    vpGroup.add(memorial);
+
+    // 2. VP Arts, Science & Commerce College (Terracotta Roof Institutional Wings)
+    const collegeMat = new THREE.MeshStandardMaterial({ map: facadeTextures.college, roughness: 0.65 });
+    const terracottaMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.7 });
+
+    [
+        { x: -32, z: -32, w: 22, d: 7, h: 8, ry: -0.45 },
+        { x: -16, z: -40, w: 18, d: 7, h: 8, ry: 1.12 },
+        { x: 6,   z: -34, w: 20, d: 7, h: 7.5, ry: -0.45 }
+    ].forEach(w => {
+        const wing = new THREE.Mesh(new THREE.BoxGeometry(w.w, w.h, w.d), collegeMat);
+        wing.position.set(w.x, w.h / 2, w.z);
+        wing.rotation.y = w.ry;
+        wing.castShadow = true;
+        wing.receiveShadow = true;
+        vpGroup.add(wing);
+
+        const roof = new THREE.Mesh(new THREE.BoxGeometry(w.w + 0.8, 0.7, w.d + 0.8), terracottaMat);
+        roof.position.set(w.x, w.h + 0.3, w.z);
+        roof.rotation.y = w.ry;
+        vpGroup.add(roof);
+    });
+
+    // 3. Kamalnayan Bajaj College (Iconic Semicircular Crescent Building from Satellite!)
+    const crescentGroup = new THREE.Group();
+    crescentGroup.position.set(24, 0, -4);
+    crescentGroup.rotation.y = 0.5;
+
+    const segments = 9;
+    const radius = 14;
+    for (let i = 0; i < segments; i++) {
+        const theta = -Math.PI * 0.45 + (i / (segments - 1)) * (Math.PI * 0.9);
+        const seg = new THREE.Mesh(
+            new THREE.BoxGeometry(4.2, 9.5, 5.5),
+            collegeMat
+        );
+        seg.position.set(Math.cos(theta) * radius, 4.75, Math.sin(theta) * radius);
+        seg.rotation.y = -theta;
+        seg.castShadow = true;
+        seg.receiveShadow = true;
+        crescentGroup.add(seg);
+    }
+    vpGroup.add(crescentGroup);
+
+    // 4. VPCOE Oval Playground
+    const vpcoeGround = new THREE.Mesh(
+        new THREE.CylinderGeometry(13, 13, 0.25, 28),
+        new THREE.MeshStandardMaterial({ color: 0xa8553a, roughness: 0.95 })
+    );
+    vpcoeGround.scale.set(1.3, 1, 0.85);
+    vpcoeGround.position.set(34, 0.12, 18);
+    vpcoeGround.rotation.y = -0.5;
+    vpcoeGround.receiveShadow = true;
+    vpGroup.add(vpcoeGround);
+
+    // 5. GaDiMa Auditorium (Curved Barrel Roof Hall)
+    const aud = new THREE.Mesh(
+        new THREE.CylinderGeometry(5.5, 5.5, 14, 16, 1, false, 0, Math.PI),
+        new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.5 })
+    );
+    aud.rotation.z = Math.PI / 2;
+    aud.rotation.y = 1.1;
+    aud.position.set(6, 2.5, 22);
+    aud.castShadow = true;
+    vpGroup.add(aud);
+
+    scene.add(vpGroup);
+    addTag("🎓 Vidya Pratishthan (VP Campus)", 165, 15, -82, "bg-emerald-900/95 border-emerald-400 font-bold");
+    addTag("🏟️ Vidyanagari Play Ground", 150, 8, -84, "bg-orange-950/90 border-orange-400");
+}
+
+/**
+ * 9. LANDMARK 4: NAKSHATRA GARDEN / UDYAN (Circular Botanical Park & Dome)
+ */
+function buildNakshatraGarden() {
+    const nakGroup = new THREE.Group();
+    // Bordered by Jalochi Rd (West) and Nakshatra Udyan Rd (North-East)
+    nakGroup.position.set(145, 0.2, -15);
+
+    // Lush Botanical Park Base
+    const parkBase = new THREE.Mesh(
+        new THREE.BoxGeometry(54, 0.22, 52),
+        new THREE.MeshStandardMaterial({ color: 0x365314, roughness: 0.95 })
+    );
+    parkBase.receiveShadow = true;
+    nakGroup.add(parkBase);
+
+    // Outer Circular Walking Ring (Exact Satellite Circle!)
+    const outerRing = new THREE.Mesh(
+        new THREE.RingGeometry(16, 18.5, 48),
+        new THREE.MeshStandardMaterial({ color: 0xd6d3d1, side: THREE.DoubleSide })
+    );
+    outerRing.rotation.x = -Math.PI / 2;
+    outerRing.position.y = 0.16;
+    nakGroup.add(outerRing);
+
+    // Inner Lawn Circle
+    const innerLawn = new THREE.Mesh(
+        new THREE.CircleGeometry(16, 48),
+        new THREE.MeshStandardMaterial({ color: 0x4d7c0f })
+    );
+    innerLawn.rotation.x = -Math.PI / 2;
+    innerLawn.position.y = 0.15;
+    nakGroup.add(innerLawn);
+
+    // Central White Dome Pavilion (Exact Satellite Center!)
+    const domeBase = new THREE.Mesh(
+        new THREE.CylinderGeometry(5.5, 6.2, 2.4, 32),
+        new THREE.MeshStandardMaterial({ color: 0xf8fafc })
+    );
+    domeBase.position.y = 1.2;
+    domeBase.castShadow = true;
+    nakGroup.add(domeBase);
+
+    const domeTop = new THREE.Mesh(
+        new THREE.SphereGeometry(5.2, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2),
+        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4 })
+    );
+    domeTop.position.y = 2.3;
+    domeTop.castShadow = true;
+    nakGroup.add(domeTop);
+
+    // 27 Nakshatra Trees arranged radially around the circle
+    for (let i = 0; i < 27; i++) {
+        const a = (i / 27) * Math.PI * 2;
+        treesInstancedData.push({
+            x: 145 + Math.cos(a) * 12.5,
+            z: -15 + Math.sin(a) * 12.5,
+            scale: 1.05
+        });
+        treesInstancedData.push({
+            x: 145 + Math.cos(a) * 21.5,
+            z: -15 + Math.sin(a) * 21.5,
+            scale: 1.15
+        });
+    }
+
+    scene.add(nakGroup);
+    addTag("🌿 Nakshatra Garden (नक्षत्र उद्यान)", 145, 11, -15, "bg-lime-900/95 border-lime-400 font-bold");
+}
+
+/**
+ * 10. LANDMARK 5: BHARATRATNA DR. BABASAHEB AMBEDKAR STADIUM
+ */
+function buildAmbedkarStadium() {
+    const stad = new THREE.Group();
+    // South of Bhigwan Chowk along Stadium Rd
+    stad.position.set(-20, 0.2, 75);
+
+    // Green Cricket/Football Turf Field
+    const turf = new THREE.Mesh(
+        new THREE.CylinderGeometry(18, 18, 0.25, 40),
+        new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.85 })
+    );
+    turf.receiveShadow = true;
+    stad.add(turf);
+
+    // Cricket Pitch Strip
+    const pitch = new THREE.Mesh(
+        new THREE.BoxGeometry(2.2, 0.28, 8.5),
+        new THREE.MeshStandardMaterial({ color: 0xd6b88d })
+    );
+    stad.add(pitch);
+
+    // Tiered Concrete Spectator Bowl
+    const bowl = new THREE.Mesh(
+        new THREE.CylinderGeometry(23.5, 18.5, 5.2, 40, 1, true),
+        new THREE.MeshStandardMaterial({ color: 0xcbd5e1, side: THREE.DoubleSide })
+    );
+    bowl.position.y = 2.6;
+    bowl.castShadow = true;
+    stad.add(bowl);
+
+    // Covered Main Pavilion Stand
+    const roof = new THREE.Mesh(
+        new THREE.CylinderGeometry(24.5, 24.5, 0.6, 20, 1, false, -0.8, 1.6),
+        new THREE.MeshStandardMaterial({ color: 0x1d4ed8 })
+    );
+    roof.position.y = 6.2;
+    stad.add(roof);
+
+    // 4 Stadium Floodlight Towers
+    [0.7, 2.4, 3.9, 5.5].forEach(ang => {
+        const lx = Math.cos(ang) * 24;
+        const lz = Math.sin(ang) * 24;
+        const tower = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.3, 0.5, 15, 8),
+            new THREE.MeshStandardMaterial({ color: 0x475569 })
+        );
+        tower.position.set(lx, 7.5, lz);
+        stad.add(tower);
+
+        const lightPanel = new THREE.Mesh(
+            new THREE.BoxGeometry(3.2, 1.8, 0.5),
+            new THREE.MeshBasicMaterial({ color: 0xffffff })
+        );
+        lightPanel.position.set(lx, 15.2, lz);
+        lightPanel.lookAt(0, 0, 0);
+        stad.add(lightPanel);
+    });
+
+    scene.add(stad);
+    addTag("🏟️ Dr. Babasaheb Ambedkar Stadium", -20, 12, 75, "bg-blue-950/95 border-blue-400 font-bold");
+}
+
+/**
+ * 11. LANDMARK 6: BARAMATI RAILWAY STATION & TRACKS
+ */
+function buildRailwayStation() {
+    const stGroup = new THREE.Group();
+    stGroup.position.set(-5, 0.2, -25);
+    stGroup.rotation.y = 0.65;
+
+    // Gravel Track Bed Heading North-East towards Daund
+    const ballast = new THREE.Mesh(
+        new THREE.BoxGeometry(8, 0.28, 185),
+        new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.95 })
+    );
+    ballast.position.set(0, 0.1, -60);
+    stGroup.add(ballast);
+
+    // Double Steel Rails
+    [-1.6, -0.6, 0.6, 1.6].forEach(rx => {
+        const rail = new THREE.Mesh(
+            new THREE.BoxGeometry(0.18, 0.42, 185),
+            new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85 })
+        );
+        rail.position.set(rx, 0.25, -60);
+        stGroup.add(rail);
+    });
+
+    // Raised Passenger Platform
+    const plat = new THREE.Mesh(
+        new THREE.BoxGeometry(7, 0.9, 38),
+        new THREE.MeshStandardMaterial({ color: 0xd6d3d1 })
+    );
+    plat.position.set(-6.5, 0.45, 0);
+    plat.receiveShadow = true;
+    stGroup.add(plat);
+
+    // Platform Red Canopy Roof
+    const canopy = new THREE.Mesh(
+        new THREE.BoxGeometry(6.8, 0.35, 30),
+        new THREE.MeshStandardMaterial({ color: 0xdc2626 })
+    );
+    canopy.position.set(-6.5, 4.4, 0);
+    canopy.castShadow = true;
+    stGroup.add(canopy);
+
+    // Station Main Heritage Building
+    const bldg = createDetailedBuilding({
+        x: -12.5, z: 0, w: 7.5, d: 22, h: 6.5, rotY: 0,
+        signText: "BARAMATI RAILWAY STATION • बारामती",
+        signBg: "#facc15",
+        signFg: "#0f172a"
+    });
+    stGroup.add(bldg);
+
+    // Parked Passenger Train (Locomotive + 4 Blue ICF Coaches)
+    for (let c = -2; c <= 2; c++) {
+        const isLoco = c === 2;
+        const coach = new THREE.Mesh(
+            new THREE.BoxGeometry(2.5, 3.1, 8.8),
+            new THREE.MeshStandardMaterial({ color: isLoco ? 0xdc2626 : 0x1e40af, roughness: 0.4 })
+        );
+        coach.position.set(-1.1, 1.85, c * 9.6);
+        coach.castShadow = true;
+        stGroup.add(coach);
+    }
+
+    scene.add(stGroup);
+    addTag("🚆 Baramati Railway Station", -5, 11, -25, "bg-rose-950/95 border-rose-400 font-bold");
+}
+
+/**
+ * 12. TULJARAM CHATURCHAND (TC) COLLEGE & BARAMATI MIDC / CLUB
+ */
+function buildTCCollegeAndMIDC() {
+    // A. Tuljaram Chaturchand (TC) College (South-East of Sunset Lake)
+    const tcGroup = new THREE.Group();
+    tcGroup.position.set(-55, 0.2, -105);
+
+    const tcBldg = new THREE.Mesh(
+        new THREE.BoxGeometry(22, 8.5, 14),
+        new THREE.MeshStandardMaterial({ map: facadeTextures.college })
+    );
+    tcBldg.position.y = 4.25;
+    tcBldg.castShadow = true;
+    tcGroup.add(tcBldg);
+
+    const tcGround = new THREE.Mesh(
+        new THREE.BoxGeometry(24, 0.22, 18),
+        new THREE.MeshStandardMaterial({ color: 0x9a6b52 })
+    );
+    tcGround.position.set(-6, 0.1, 18);
+    tcGroup.add(tcGround);
+
+    scene.add(tcGroup);
+    addTag("🏫 Tuljaram Chaturchand (TC) College", -55, 12, -105, "bg-amber-900/95 border-amber-400");
+
+    // B. Baramati Club & MIDC Complex (North-West of Subhadra Mall)
+    const clubGroup = new THREE.Group();
+    clubGroup.position.set(32, 0.2, -125);
+
+    const clubMain = createDetailedBuilding({
+        x: 0, z: 0, w: 18, d: 14, h: 7.5, rotY: 0.2,
+        signText: "BARAMATI CLUB",
+        signBg: "#1e293b",
+        signFg: "#f8fafc"
+    });
+    clubGroup.add(clubMain);
+
+    // Swimming Pool & Tennis Courts
+    const pool = new THREE.Mesh(
+        new THREE.BoxGeometry(9, 0.3, 5),
+        new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.1 })
+    );
+    pool.position.set(14, 0.2, -2);
+    clubGroup.add(pool);
+
+    scene.add(clubGroup);
+    addTag("🏛️ Baramati Club & MIDC", 32, 11, -125, "bg-indigo-950/95 border-indigo-400");
+}
+
+/**
+ * 13. DETAILED INDIAN ARCHITECTURAL BUILDING GENERATOR (With Windows, Roof Parapets & Sintex Water Tanks)
+ */
+function createDetailedBuilding(opts) {
+    const {
+        x = 0, z = 0, w = 6, d = 6, h = 8, rotY = 0,
+        isGlass = false, paletteIdx = 0, signText = null, signBg = '#1e293b', signFg = '#ffffff'
+    } = opts;
+
+    const bGroup = new THREE.Group();
+    bGroup.position.set(x, 0.15, z);
+    bGroup.rotation.y = rotY;
+
+    let wallMat;
+    if (isGlass) {
+        wallMat = new THREE.MeshStandardMaterial({
+            map: facadeTextures.glassDay,
+            emissiveMap: facadeTextures.glassEmissive,
+            emissive: new THREE.Color(0xfde68a),
+            emissiveIntensity: 0,
+            roughness: 0.2,
+            metalness: 0.65
+        });
+    } else {
+        const pal = facadeTextures.apartments[paletteIdx % facadeTextures.apartments.length];
+        wallMat = new THREE.MeshStandardMaterial({
+            map: pal.map,
+            emissiveMap: pal.emissive,
+            emissive: new THREE.Color(0xfbbf24),
+            emissiveIntensity: 0,
+            roughness: 0.78
+        });
+    }
+    nightWindowMaterials.push(wallMat);
+
+    // Main Structure
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
+    body.position.y = h / 2;
+    body.castShadow = true;
+    body.receiveShadow = true;
+    bGroup.add(body);
+
+    // Rooftop Concrete Slab & Parapet Wall
+    const roof = new THREE.Mesh(
+        new THREE.BoxGeometry(w + 0.4, 0.45, d + 0.4),
+        new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.9 })
+    );
+    roof.position.y = h + 0.2;
+    bGroup.add(roof);
+
+    // Iconic Indian Rooftop Overhead Water Tank (Black/Blue Sintex Cylinder)
+    if (w > 4.5 && Math.random() > 0.25) {
+        const tankColor = Math.random() > 0.5 ? 0x1e293b : 0x0284c7;
+        const tank = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.55, 0.55, 1.1, 10),
+            new THREE.MeshStandardMaterial({ color: tankColor, roughness: 0.5 })
+        );
+        tank.position.set(w * 0.25, h + 0.95, d * 0.25);
+        bGroup.add(tank);
+    }
+
+    // Optional Commercial Shop/Building Signboard
+    if (signText) {
+        const sTex = facadeTextures.createSign(signText, signBg, signFg);
+        const sign = new THREE.Mesh(
+            new THREE.BoxGeometry(w * 0.85, 1.3, 0.25),
+            new THREE.MeshBasicMaterial({ map: sTex })
+        );
+        sign.position.set(0, Math.min(h - 1, 3.8), d / 2 + 0.15);
+        bGroup.add(sign);
+    }
+
+    return bGroup;
+}
+
+/**
+ * 14. DENSE REALISTIC NEIGHBORHOOD BLOCKS (Matching all Baramati Colonies in Screenshots)
+ */
+function buildRealisticCityBlocks() {
+    // Exact neighborhood zones from the user's 10 Google Maps screenshots
+    const neighborhoods = [
+        // 1. Kasba Peth (West of Karha River)
+        { cx: -195, cz: 35,  rx: 22, rz: 65, count: 48, minH: 4, maxH: 9,  glassProb: 0.02 },
+        // 2. Old Baramati, Bhigwan Chowk, Amrai, Samarth Nagar
+        { cx: -65,  cz: 55,  rx: 42, rz: 45, count: 65, minH: 5, maxH: 13, glassProb: 0.12 },
+        // 3. Vasant Nagar, Irrigation Colony, Sadguru Nagar
+        { cx: -35,  cz: -45, rx: 36, rz: 32, count: 52, minH: 5, maxH: 12, glassProb: 0.10 },
+        // 4. Sapana Nagar, Mauli Nagar, Suryanagari (North of Bhigwan Rd)
+        { cx: 15,   cz: -92, rx: 45, rz: 30, count: 55, minH: 6, maxH: 14, glassProb: 0.15 },
+        // 5. Vishwakarma Society, Shriram Nagar, Malavarchi Devi Rd
+        { cx: 55,   cz: 22,  rx: 45, rz: 32, count: 58, minH: 5, maxH: 13, glassProb: 0.12 },
+        // 6. Mota Nagar, Janata Raja Rd, Mandal Rd (South of Subhadra Mall)
+        { cx: 95,   cz: -12, rx: 28, rz: 28, count: 42, minH: 6, maxH: 15, glassProb: 0.20 },
+        // 7. Saily Hills, Dhawale Rd, Hotel City Inn Area (West of Pencil Chowk)
+        { cx: 45,   cz: -85, rx: 32, rz: 26, count: 44, minH: 6, maxH: 15, glassProb: 0.22 },
+        // 8. Jalochi & VP South-East Residential Sector
+        { cx: 185,  cz: 25,  rx: 35, rz: 35, count: 38, minH: 5, maxH: 12, glassProb: 0.10 }
+    ];
+
+    // Key Exclusion Zones so buildings NEVER overlap rivers, stadiums, parks, or landmarks
+    const exclusions = [
+        { x: 68,   z: -55, r: 24 }, // Subhadra Mall
+        { x: 96,   z: -76, r: 16 }, // Pencil Chowk
+        { x: 165,  z: -78, r: 48 }, // VP Campus
+        { x: 145,  z: -15, r: 32 }, // Nakshatra Garden
+        { x: -20,  z: 75,  r: 28 }, // Ambedkar Stadium
+        { x: -5,   z: -25, r: 22 }, // Railway Station
+        { x: -96,  z: -92, r: 28 }, // Sunset Lake
+        { x: -55,  z: -105,r: 22 }, // TC College
+        { x: 32,   z: -125,r: 22 }  // Baramati Club
+    ];
+
+    let placedCount = 0;
+
+    neighborhoods.forEach((zone, zIdx) => {
+        for (let i = 0; i < zone.count; i++) {
+            const bx = zone.cx + (Math.random() - 0.5) * zone.rx * 2;
+            const bz = zone.cz + (Math.random() - 0.5) * zone.rz * 2;
+
+            // Check Landmark Exclusions
+            let blocked = false;
+            for (const ex of exclusions) {
+                if (Math.hypot(bx - ex.x, bz - ex.z) < ex.r) {
+                    blocked = true;
+                    break;
+                }
+            }
+            // Keep clear of Karha River strip
+            if (bx > -192 && bx < -130 && Math.abs(bx + 170 - bz * 0.22) < 16) blocked = true;
+            // Keep clear of NH 965G diagonal highway strip
+            if (Math.abs((bx - 96) + (bz + 76)) < 13) blocked = true;
+
+            if (blocked) continue;
+
+            const w = 3.8 + Math.random() * 4.5;
+            const d = 3.8 + Math.random() * 4.5;
+            const h = zone.minH + Math.random() * (zone.maxH - zone.minH);
+            const isGlass = Math.random() < zone.glassProb;
+
+            const bldg = createDetailedBuilding({
+                x: bx,
+                z: bz,
+                w,
+                d,
+                h,
+                rotY: (Math.floor(Math.random() * 4) * Math.PI) / 2 - 0.32,
+                isGlass,
+                paletteIdx: (i + zIdx) % 5
+            });
+            scene.add(bldg);
+            placedCount++;
+
+            // Scatter lush neighborhood trees
+            if (i % 2 === 0) {
+                treesInstancedData.push({
+                    x: bx + w * 0.75,
+                    z: bz + d * 0.75,
+                    scale: 0.75 + Math.random() * 0.5
+                });
+            }
+        }
+    });
+
+    // Add Key Named Commercial Landmarks from Screenshots
+    scene.add(createDetailedBuilding({
+        x: 52, z: -68, w: 11, d: 8, h: 12, rotY: -0.68, isGlass: true,
+        signText: "HOTEL CITY INN", signBg: "#be185d", signFg: "#ffffff"
+    }));
+    scene.add(createDetailedBuilding({
+        x: 18, z: -62, w: 12, d: 8, h: 9, rotY: -0.68, isGlass: true,
+        signText: "CROMA BARAMATI", signBg: "#0f766e", signFg: "#ffffff"
+    }));
+    scene.add(createDetailedBuilding({
+        x: 34, z: -48, w: 10, d: 7, h: 8, rotY: -0.68, isGlass: false,
+        signText: "McDONALD'S • KFC", signBg: "#dc2626", signFg: "#facc15"
+    }));
+}
+
+/**
+ * 15. HIGH-PERFORMANCE INSTANCED TREES (For Lush Greenery across VP, Nakshatra Garden & Colonies)
+ */
+function populateTrees() {
+    // Add border trees along major roads & VP campus
+    for (let i = 0; i < 140; i++) {
+        treesInstancedData.push({
+            x: 120 + Math.random() * 90,
+            z: -120 + Math.random() * 130,
+            scale: 0.8 + Math.random() * 0.6
+        });
+    }
+
+    const count = treesInstancedData.length;
+    const trunkGeo = new THREE.CylinderGeometry(0.25, 0.4, 2.2, 6);
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.9 });
+    const crownGeo = new THREE.DodecahedronGeometry(1.9, 1);
+    const crownMat = new THREE.MeshStandardMaterial({ color: 0x2d6a22, roughness: 0.85 });
+
+    const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
+    const crownInst = new THREE.InstancedMesh(crownGeo, crownMat, count);
+    crownInst.castShadow = true;
+
+    const dummy = new THREE.Object3D();
+    treesInstancedData.forEach((t, idx) => {
+        dummy.position.set(t.x, 1.1 * t.scale, t.z);
+        dummy.scale.set(t.scale, t.scale, t.scale);
+        dummy.updateMatrix();
+        trunkInst.setMatrixAt(idx, dummy.matrix);
+
+        dummy.position.set(t.x, 3.1 * t.scale, t.z);
+        dummy.rotation.y = idx * 0.7;
+        dummy.updateMatrix();
+        crownInst.setMatrixAt(idx, dummy.matrix);
+    });
+
+    scene.add(trunkInst);
+    scene.add(crownInst);
+}
+
+/**
+ * 16. LIVE 3D TRAFFIC SYSTEM (Cars, SUVs, Maharashtra ST Buses & Auto-Rickshaws)
+ */
+function createSimpleCarMesh(colorHex, type = 'car') {
+    const g = new THREE.Group();
+    if (type === 'bus') {
+        // Red Maharashtra ST Bus (Lal Pari)
+        const body = new THREE.Mesh(
+            new THREE.BoxGeometry(2.1, 2.2, 6.2),
+            new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4 })
+        );
+        body.position.y = 1.3;
+        body.castShadow = true;
+        g.add(body);
+        const top = new THREE.Mesh(
+            new THREE.BoxGeometry(2.0, 0.3, 6.0),
+            new THREE.MeshStandardMaterial({ color: 0xfef08a })
+        );
+        top.position.y = 2.45;
+        g.add(top);
+    } else if (type === 'auto') {
+        // Black & Yellow Auto Rickshaw
+        const base = new THREE.Mesh(
+            new THREE.BoxGeometry(1.2, 0.8, 2.0),
+            new THREE.MeshStandardMaterial({ color: 0x18181b })
+        );
+        base.position.y = 0.6;
+        g.add(base);
+        const hood = new THREE.Mesh(
+            new THREE.BoxGeometry(1.15, 0.75, 1.4),
+            new THREE.MeshStandardMaterial({ color: 0xfacc15 })
+        );
+        hood.position.set(0, 1.3, -0.2);
+        g.add(hood);
+    } else {
+        // Modern Car / SUV
+        const chassis = new THREE.Mesh(
+            new THREE.BoxGeometry(1.6, 0.75, 3.4),
+            new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.3, metalness: 0.4 })
+        );
+        chassis.position.y = 0.6;
+        chassis.castShadow = true;
+        g.add(chassis);
+
+        const cabin = new THREE.Mesh(
+            new THREE.BoxGeometry(1.4, 0.65, 1.8),
+            new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15 })
+        );
+        cabin.position.set(0, 1.25, -0.15);
+        g.add(cabin);
+    }
+
+    // Headlights
+    const hlMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    [-0.5, 0.5].forEach(hx => {
+        const hl = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.18, 0.1), hlMat);
+        hl.position.set(hx, 0.65, type === 'bus' ? 3.1 : 1.72);
+        g.add(hl);
+    });
+
+    return g;
+}
+
+function spawnTraffic() {
+    const vehicleTypes = ['car', 'car', 'bus', 'auto', 'car'];
+    const colors = [0xffffff, 0x3b82f6, 0xef4444, 0xf59e0b, 0x10b981, 0xe2e8f0];
+
+    roadPathsForTraffic.forEach((path, pIdx) => {
+        const count = pIdx === 0 ? 6 : 3;
+        for (let i = 0; i < count; i++) {
+            const type = vehicleTypes[(i + pIdx) % vehicleTypes.length];
+            const mesh = createSimpleCarMesh(colors[(i * 2 + pIdx) % colors.length], type);
+            scene.add(mesh);
+
+            vehicles.push({
+                mesh,
+                path,
+                segIdx: Math.floor((i / count) * (path.length - 1)),
+                t: (i / count) % 1,
+                speed: (type === 'auto' ? 0.18 : 0.26) + Math.random() * 0.08,
+                laneOffset: pIdx === 0 ? 2.4 : 1.5
+            });
+        }
+    });
+}
+
+/**
+ * 17. FLOATING 3D TAGS, MINIMAP RADAR & UI INTERACTIONS
+ */
+function addTag(text, x, y, z, badgeClasses) {
+    const el = document.createElement('div');
+    el.className = `landmark-tag px-2.5 py-1 rounded-full text-[11px] text-white border shadow-xl backdrop-blur-md whitespace-nowrap ${badgeClasses}`;
+    el.textContent = text;
+    document.getElementById('labels-container').appendChild(el);
+    landmarkTags.push({ el, pos: new THREE.Vector3(x, y, z) });
+}
+
+function updateTags() {
+    const hw = window.innerWidth / 2;
+    const hh = window.innerHeight / 2;
+    landmarkTags.forEach(item => {
+        if (!showLabels) {
+            item.el.style.opacity = '0';
+            return;
+        }
+        const p = item.pos.clone().project(camera);
+        if (p.z > 1) {
+            item.el.style.opacity = '0';
+            return;
+        }
+        item.el.style.opacity = '1';
+        item.el.style.left = `${p.x * hw + hw}px`;
+        item.el.style.top = `${-p.y * hh + hh}px`;
+    });
+}
+
+function drawMinimap() {
+    const canvas = document.getElementById('minimap-canvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width;
+    const h = canvas.height;
+
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, w, h);
+
+    // Map world [-320..320] x [-280..280] -> [0..160]
+    const toMX = wx => ((wx + 320) / 640) * w;
+    const toMY = wz => ((wz + 280) / 560) * h;
+
+    // Karha River
+    ctx.strokeStyle = '#0284c7';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(toMX(-230), toMY(-240));
+    ctx.lineTo(toMX(-175), toMY(-25));
+    ctx.lineTo(toMX(-95), toMY(260));
+    ctx.stroke();
+
+    // NH 965G Bhigwan Rd
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(toMX(-195), toMY(220));
+    ctx.lineTo(toMX(96), toMY(-76));
+    ctx.lineTo(toMX(265), toMY(-235));
+    ctx.stroke();
+
+    // Key Landmark Dots
+    const dots = [
+        { x: 68,  z: -55, c: '#38bdf8' }, // Subhadra Mall
+        { x: 96,  z: -76, c: '#fbbf24' }, // Pencil Chowk
+        { x: 165, z: -78, c: '#22c55e' }, // VP Campus
+        { x: 145, z: -15, c: '#a3e635' }, // Nakshatra Garden
+        { x: -20, z: 75,  c: '#60a5fa' }, // Stadium
+        { x: -5,  z: -25, c: '#f43f5e' }  // Station
+    ];
+    dots.forEach(d => {
+        ctx.fillStyle = d.c;
+        ctx.beginPath();
+        ctx.arc(toMX(d.x), toMY(d.z), 3, 0, Math.PI * 2);
+        ctx.fill();
+    });
+
+    // Camera Position & View Cone
+    const cx = toMX(controls.target.x);
+    const cy = toMY(controls.target.z);
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    const coordEl = document.getElementById('player-coords');
+    if (coordEl) {
+        coordEl.textContent = `${Math.round(controls.target.x)}, ${Math.round(controls.target.z)}`;
+    }
+}
+
+function toggleDriveCam(state) {
+    driveCamActive = state;
+    const btn = document.getElementById('drive-cam-btn');
+    if (driveCamActive) {
+        targetCamPos = null;
+        targetLookAt = null;
+        btn.classList.remove('bg-emerald-600');
+        btn.classList.add('bg-rose-600');
+        btn.textContent = '⏹ Exit Drive Cam';
+    } else {
+        btn.classList.remove('bg-rose-600');
+        btn.classList.add('bg-emerald-600');
+        btn.textContent = '🚗 Street Drive Cam';
+    }
+}
+
+function setupControls() {
+    // Landmark Camera Preset Buttons
+    const presetBtns = document.querySelectorAll('.preset-btn');
+    presetBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+            if (driveCamActive) toggleDriveCam(false);
+            const key = btn.getAttribute('data-preset');
+            const p = PRESETS[key];
+            if (!p) return;
+
+            presetBtns.forEach(b => {
+                b.classList.remove('bg-amber-500', 'text-slate-950', 'font-bold');
+                b.classList.add('text-slate-200', 'hover:bg-slate-800', 'font-medium');
+            });
+            btn.classList.remove('text-slate-200', 'hover:bg-slate-800', 'font-medium');
+            btn.classList.add('bg-amber-500', 'text-slate-950', 'font-bold');
+
+            targetCamPos = new THREE.Vector3(p.pos.x, p.pos.y, p.pos.z);
+            targetLookAt = new THREE.Vector3(p.target.x, p.target.y, p.target.z);
+        });
+    });
+
+    // Street Drive Camera Toggle
+    document.getElementById('drive-cam-btn').addEventListener('click', () => {
+        toggleDriveCam(!driveCamActive);
+    });
+
+    // Time of Day Switcher (Day / Sunset / Night)
+    const timeBtns = document.querySelectorAll('.time-btn');
+    timeBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+            timeMode = btn.getAttribute('data-time');
+            timeBtns.forEach(b => {
+                b.classList.remove('bg-amber-500', 'text-slate-950', 'font-semibold');
+                b.classList.add('text-slate-300', 'hover:bg-slate-800', 'font-medium');
+            });
+            btn.classList.remove('text-slate-300', 'hover:bg-slate-800', 'font-medium');
+            btn.classList.add('bg-amber-500', 'text-slate-950', 'font-semibold');
+
+            if (timeMode === 'day') {
+                scene.background.setHex(0x8ecae6);
+                scene.fog.color.setHex(0x8ecae6);
+                sunLight.color.setHex(0xfffbeb);
+                sunLight.intensity = 1.3;
+                sunLight.position.set(160, 240, 140);
+                hemiLight.intensity = 0.7;
+                nightWindowMaterials.forEach(m => m.emissiveIntensity = 0);
+            } else if (timeMode === 'sunset') {
+                scene.background.setHex(0xf97316);
+                scene.fog.color.setHex(0xfb923c);
+                sunLight.color.setHex(0xffedd5);
+                sunLight.intensity = 1.45;
+                sunLight.position.set(-220, 65, 110);
+                hemiLight.intensity = 0.55;
+                nightWindowMaterials.forEach(m => m.emissiveIntensity = 0.35);
+            } else if (timeMode === 'night') {
+                scene.background.setHex(0x060913);
+                scene.fog.color.setHex(0x060913);
+                sunLight.color.setHex(0x6366f1);
+                sunLight.intensity = 0.25;
+                hemiLight.intensity = 0.22;
+                nightWindowMaterials.forEach(m => m.emissiveIntensity = 0.95);
+            }
+        });
+    });
+
+    // Labels Toggle
+    document.getElementById('toggle-labels-btn').addEventListener('click', () => {
+        showLabels = !showLabels;
+        const st = document.getElementById('label-status');
+        st.textContent = showLabels ? 'ON' : 'OFF';
+        st.className = showLabels ? 'text-emerald-400' : 'text-rose-400';
+    });
+
+    // WASD / Arrow Keys Free-Roam Movement
+    window.addEventListener('keydown', e => { keysPressed[e.code] = true; });
+    window.addEventListener('keyup', e => { keysPressed[e.code] = false; });
+}
+
+function handleKeyboardMovement() {
+    const moveSpeed = 1.8;
+    const forward = new THREE.Vector3();
+    camera.getWorldDirection(forward);
+    forward.y = 0;
+    forward.normalize();
+
+    const right = new THREE.Vector3().crossVectors(forward, camera.up).normalize();
+    let moved = false;
+
+    if (keysPressed['KeyW'] || keysPressed['ArrowUp']) {
+        camera.position.addScaledVector(forward, moveSpeed);
+        controls.target.addScaledVector(forward, moveSpeed);
+        moved = true;
+    }
+    if (keysPressed['KeyS'] || keysPressed['ArrowDown']) {
+        camera.position.addScaledVector(forward, -moveSpeed);
+        controls.target.addScaledVector(forward, -moveSpeed);
+        moved = true;
+    }
+    if (keysPressed['KeyA'] || keysPressed['ArrowLeft']) {
+        camera.position.addScaledVector(right, -moveSpeed);
+        controls.target.addScaledVector(right, -moveSpeed);
+        moved = true;
+    }
+    if (keysPressed['KeyD'] || keysPressed['ArrowRight']) {
+        camera.position.addScaledVector(right, moveSpeed);
+        controls.target.addScaledVector(right, moveSpeed);
+        moved = true;
+    }
+
+    if (moved) {
+        targetCamPos = null;
+        targetLookAt = null;
+        if (driveCamActive) toggleDriveCam(false);
+    }
+}
+
+/**
+ * 18. MAIN REAL-TIME SIMULATION LOOP
+ */
+const clock = new THREE.Clock();
+
+function animate() {
+    requestAnimationFrame(animate);
+    const dt = Math.min(clock.getDelta(), 0.05);
+
+    handleKeyboardMovement();
+
+    // Smooth camera fly-to animation
+    if (targetCamPos && targetLookAt) {
+        camera.position.lerp(targetCamPos, 0.055);
+        controls.target.lerp(targetLookAt, 0.055);
+        if (camera.position.distanceTo(targetCamPos) < 0.4) {
+            targetCamPos = null;
+            targetLookAt = null;
+        }
+    }
+
+    // Update Moving Traffic along Baramati Highways
+    vehicles.forEach((v, idx) => {
+        const p1 = v.path[v.segIdx];
+        const p2 = v.path[v.segIdx + 1];
+        const segLen = p1.distanceTo(p2);
+
+        v.t += (v.speed * 45 * dt) / Math.max(segLen, 1);
+        if (v.t >= 1) {
+            v.t = 0;
+            v.segIdx++;
+            if (v.segIdx >= v.path.length - 1) {
+                v.segIdx = 0;
+            }
+        }
+
+        const curP1 = v.path[v.segIdx];
+        const curP2 = v.path[v.segIdx + 1];
+        const pos = new THREE.Vector3().lerpVectors(curP1, curP2, v.t);
+
+        // Apply right-side lane offset
+        const dir = new THREE.Vector3().subVectors(curP2, curP1).normalize();
+        const side = new THREE.Vector3(-dir.z, 0, dir.x);
+        pos.addScaledVector(side, v.laneOffset);
+
+        v.mesh.position.copy(pos);
+        v.mesh.lookAt(pos.clone().add(dir));
+
+        // Street-Level Drive Camera (Follows lead vehicle on NH 965G)
+        if (driveCamActive && idx === 0) {
+            const camOffset = dir.clone().multiplyScalar(-14).add(new THREE.Vector3(0, 6.5, 0));
+            const desiredCam = pos.clone().add(camOffset);
+            camera.position.lerp(desiredCam, 0.12);
+            controls.target.lerp(pos.clone().add(dir.clone().multiplyScalar(15)), 0.15);
+        }
+    });
+
+    controls.update();
+    updateTags();
+    drawMinimap();
+    renderer.render(scene, camera);
+}
+</script>
+</body>
+</html>
