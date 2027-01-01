@@ -80,7 +80,8 @@ export function setupPlayer(scene, camera) {
   addMesh(rightLeg, new THREE.BoxGeometry(17, 9, 25), shoes, [0, -40, 5]);
   player.add(rightLeg);
 
-  player.position.set(0, -4, 0);
+  // PLAYER START POSITION
+  player.position.set(0, 3, 0);
   scene.add(player);
 
   // CAMERA SETTINGS
@@ -139,7 +140,6 @@ export function setupPlayer(scene, camera) {
       event.preventDefault();
 
       cameraDistance += event.deltaY * 0.5;
-
       cameraDistance = THREE.MathUtils.clamp(
         cameraDistance,
         180,
@@ -162,6 +162,37 @@ export function setupPlayer(scene, camera) {
 
   function setStatus(message) {
     if (status) status.textContent = message;
+  }
+
+  // ROAD AND GROUND HEIGHT DETECTION
+  const groundRaycaster = new THREE.Raycaster();
+  const groundRayOrigin = new THREE.Vector3();
+  const groundRayDirection = new THREE.Vector3(0, -1, 0);
+
+  function getPlayerGroundY() {
+    groundRayOrigin.set(
+      player.position.x,
+      1000,
+      player.position.z
+    );
+
+    groundRaycaster.set(
+      groundRayOrigin,
+      groundRayDirection
+    );
+
+    const roads = scene.children.filter(
+      object => object.userData &&
+        object.userData.kind === "road"
+    );
+
+    const hits = groundRaycaster.intersectObjects(roads, true);
+
+    // Road surface is higher than the original map.
+    const surfaceY = hits.length ? hits[0].point.y : 1;
+
+    // Keep the player's shoes just above the surface.
+    return surfaceY + 2;
   }
 
   // CAMERA VIEW SELECTOR
@@ -192,7 +223,14 @@ export function setupPlayer(scene, camera) {
     }
 
     for (const object of scene.children) {
-      if (!object.userData || !object.userData.kind) continue;
+      if (
+        !object.userData ||
+        !object.userData.kind ||
+        object.userData.kind === "road" ||
+        object.userData.kind === "roadMarking"
+      ) {
+        continue;
+      }
 
       obstacleBox.setFromObject(object);
 
@@ -224,7 +262,6 @@ export function setupPlayer(scene, camera) {
 
     if (playerMode) {
       document.getElementById("selectMode")?.click();
-
       setCameraMode(1);
     } else {
       camera.position.copy(oldCameraPosition);
@@ -337,17 +374,29 @@ export function setupPlayer(scene, camera) {
       rightArm.rotation.x = swing * 0.75;
 
       player.position.y =
-        -4 + Math.abs(Math.sin(walkTime * 2)) * 3;
+        getPlayerGroundY() +
+        Math.abs(Math.sin(walkTime * 2)) * 3;
 
     } else {
-      leftLeg.rotation.x = THREE.MathUtils.damp(leftLeg.rotation.x, 0, 10, delta);
-      rightLeg.rotation.x = THREE.MathUtils.damp(rightLeg.rotation.x, 0, 10, delta);
-      leftArm.rotation.x = THREE.MathUtils.damp(leftArm.rotation.x, 0, 10, delta);
-      rightArm.rotation.x = THREE.MathUtils.damp(rightArm.rotation.x, 0, 10, delta);
+      leftLeg.rotation.x = THREE.MathUtils.damp(
+        leftLeg.rotation.x, 0, 10, delta
+      );
+
+      rightLeg.rotation.x = THREE.MathUtils.damp(
+        rightLeg.rotation.x, 0, 10, delta
+      );
+
+      leftArm.rotation.x = THREE.MathUtils.damp(
+        leftArm.rotation.x, 0, 10, delta
+      );
+
+      rightArm.rotation.x = THREE.MathUtils.damp(
+        rightArm.rotation.x, 0, 10, delta
+      );
 
       player.position.y = THREE.MathUtils.damp(
         player.position.y,
-        -4,
+        getPlayerGroundY(),
         10,
         delta
       );
@@ -364,7 +413,7 @@ export function setupPlayer(scene, camera) {
     camera.up.set(0, 1, 0);
 
     if (cameraMode === 1) {
-      // THIRD-PERSON: BEHIND THE PLAYER
+      // THIRD-PERSON
       const distance = cameraDistance;
 
       desiredCameraPosition.set(
@@ -380,7 +429,7 @@ export function setupPlayer(scene, camera) {
       );
 
     } else if (cameraMode === 2) {
-      // TOP VIEW: DIRECTLY ABOVE
+      // TOP VIEW
       desiredCameraPosition.set(
         player.position.x,
         player.position.y + Math.max(900, cameraDistance * 2.5),
@@ -396,7 +445,7 @@ export function setupPlayer(scene, camera) {
       camera.up.set(0, 0, -1);
 
     } else if (cameraMode === 3) {
-      // FIRST-PERSON: PLAYER EYE VIEW
+      // FIRST-PERSON
       desiredCameraPosition.set(
         player.position.x,
         player.position.y + 105,
@@ -410,7 +459,7 @@ export function setupPlayer(scene, camera) {
       );
 
     } else if (cameraMode === 4) {
-      // HIGH VIEW: HIGH AND BEHIND THE PLAYER
+      // HIGH VIEW
       const distance = cameraDistance * 1.8;
 
       desiredCameraPosition.set(
@@ -446,6 +495,6 @@ export function setupPlayer(scene, camera) {
     updateCamera(delta);
   }
 
-  setStatus("Player ready. Collision system ON.");
+  setStatus("Player ready. Road collision fix loaded.");
   moveLoop();
 }
