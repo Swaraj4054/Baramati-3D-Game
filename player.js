@@ -6,126 +6,130 @@ export function setupPlayer(scene, camera) {
   const button = document.getElementById("playerMode");
 
   if (!button) {
-    status.textContent = "Player button not found.";
+    if (status) status.textContent = "Player button not found.";
     return;
   }
 
-  // BOY PLAYER
   const player = new THREE.Group();
+  player.name = "BaramatiPlayer";
 
-  const skin = new THREE.MeshStandardMaterial({ color: 0xf1bd91 });
-  const shirt = new THREE.MeshStandardMaterial({ color: 0x1769aa });
-  const pants = new THREE.MeshStandardMaterial({ color: 0x26344d });
-  const shoes = new THREE.MeshStandardMaterial({ color: 0x222222 });
-  const hair = new THREE.MeshStandardMaterial({ color: 0x24180f });
+  const mat = color => new THREE.MeshStandardMaterial({
+    color,
+    roughness: 0.85
+  });
 
-  // Body
-  const body = new THREE.Mesh(
-    new THREE.BoxGeometry(34, 48, 20),
-    shirt
+  const skin = mat(0xe8b58d);
+  const shirt = mat(0x1769aa);
+  const pants = mat(0x26344d);
+  const shoes = mat(0x20242b);
+  const hair = mat(0x24180f);
+  const white = mat(0xffffff);
+  const dark = mat(0x171717);
+
+  function addMesh(parent, geometry, material, position) {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(...position);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    parent.add(mesh);
+    return mesh;
+  }
+
+  // BODY
+  addMesh(player, new THREE.BoxGeometry(36, 48, 22), shirt, [0, 66, 0]);
+  addMesh(player, new THREE.CylinderGeometry(7, 7, 10, 12), skin, [0, 94, 0]);
+
+  // HEAD
+  addMesh(player, new THREE.SphereGeometry(18, 20, 16), skin, [0, 111, 0]);
+
+  addMesh(
+    player,
+    new THREE.SphereGeometry(18.5, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2),
+    hair,
+    [0, 116, 0]
   );
-  body.position.y = 65;
-  player.add(body);
 
-  // Head
-  const head = new THREE.Mesh(
-    new THREE.SphereGeometry(17, 16, 12),
-    skin
-  );
-  head.position.y = 101;
-  player.add(head);
+  // EYES
+  addMesh(player, new THREE.SphereGeometry(3, 10, 8), white, [-7, 112, 15]);
+  addMesh(player, new THREE.SphereGeometry(3, 10, 8), white, [7, 112, 15]);
+  addMesh(player, new THREE.SphereGeometry(1.5, 8, 6), dark, [-7, 112, 17.3]);
+  addMesh(player, new THREE.SphereGeometry(1.5, 8, 6), dark, [7, 112, 17.3]);
 
-  // Hair
-  const hairMesh = new THREE.Mesh(
-    new THREE.SphereGeometry(17.5, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2)
-    , hair
-  );
-  hairMesh.position.y = 106;
-  player.add(hairMesh);
+  // ARMS
+  const armGeometry = new THREE.BoxGeometry(12, 42, 13);
 
-  // Arms
-  const armGeometry = new THREE.BoxGeometry(12, 43, 13);
-
-  const leftArm = new THREE.Mesh(armGeometry, skin);
-  leftArm.position.set(-24, 65, 0);
+  const leftArm = new THREE.Group();
+  leftArm.position.set(-25, 86, 0);
+  addMesh(leftArm, armGeometry, skin, [0, -20, 0]);
   player.add(leftArm);
 
-  const rightArm = new THREE.Mesh(armGeometry, skin);
-  rightArm.position.set(24, 65, 0);
+  const rightArm = new THREE.Group();
+  rightArm.position.set(25, 86, 0);
+  addMesh(rightArm, armGeometry, skin, [0, -20, 0]);
   player.add(rightArm);
 
-  // Legs
-  const legGeometry = new THREE.BoxGeometry(14, 42, 16);
+  // LEGS
+  const legGeometry = new THREE.BoxGeometry(15, 40, 16);
 
-  const leftLeg = new THREE.Mesh(legGeometry, pants);
-  leftLeg.position.set(-10, 20, 0);
+  const leftLeg = new THREE.Group();
+  leftLeg.position.set(-10, 43, 0);
+  addMesh(leftLeg, legGeometry, pants, [0, -20, 0]);
+  addMesh(leftLeg, new THREE.BoxGeometry(17, 9, 25), shoes, [0, -40, 5]);
   player.add(leftLeg);
 
-  const rightLeg = new THREE.Mesh(legGeometry, pants);
-  rightLeg.position.set(10, 20, 0);
+  const rightLeg = new THREE.Group();
+  rightLeg.position.set(10, 43, 0);
+  addMesh(rightLeg, legGeometry, pants, [0, -20, 0]);
+  addMesh(rightLeg, new THREE.BoxGeometry(17, 9, 25), shoes, [0, -40, 5]);
   player.add(rightLeg);
-
-  // Shoes
-  const shoeGeometry = new THREE.BoxGeometry(16, 9, 25);
-
-  const leftShoe = new THREE.Mesh(shoeGeometry, shoes);
-  leftShoe.position.set(-10, 3, -3);
-  player.add(leftShoe);
-
-  const rightShoe = new THREE.Mesh(shoeGeometry, shoes);
-  rightShoe.position.set(10, 3, -3);
-  player.add(rightShoe);
 
   player.position.set(0, -4, 0);
   scene.add(player);
 
-  // CAMERA SETTINGS
+  // CAMERA
   const oldCameraPosition = camera.position.clone();
   const oldCameraTarget = new THREE.Vector3(0, 0, 0);
 
+  const cameraOffset = new THREE.Vector3(0, 235, 410);
+  const desiredCameraPosition = new THREE.Vector3();
+
+  const keys = Object.create(null);
+  const clock = new THREE.Clock();
+
   let playerMode = false;
-  const keys = {};
-
-  function updateCamera() {
-    camera.position.set(
-      player.position.x,
-      player.position.y + 210,
-      player.position.z + 360
-    );
-
-    camera.lookAt(
-      player.position.x,
-      player.position.y + 60,
-      player.position.z
-    );
-  }
+  let walkTime = 0;
 
   function setStatus(message) {
     if (status) status.textContent = message;
   }
 
-  // PLAYER MODE BUTTON
   button.addEventListener("click", () => {
     playerMode = !playerMode;
 
-    if (playerMode) {
-      const selectButton = document.getElementById("selectMode");
-      if (selectButton) selectButton.click();
+    button.textContent = playerMode
+      ? "🎮 Player Mode: ON"
+      : "🎮 Player Mode: OFF";
 
-      button.textContent = "🎮 Player Mode: ON";
-      updateCamera();
-      setStatus("Player ON: W A S D se chalo. Shift = fast.");
+    if (playerMode) {
+      document.getElementById("selectMode")?.click();
+      setStatus("WASD / Arrow Keys = Move | Shift = Run");
     } else {
-      button.textContent = "🎮 Player Mode: OFF";
       camera.position.copy(oldCameraPosition);
       camera.lookAt(oldCameraTarget);
+
       setStatus("Player OFF: Map Editor ready.");
-      for (const key in keys) keys[key] = false;
+
+      Object.keys(keys).forEach(key => delete keys[key]);
+
+      leftArm.rotation.x = 0;
+      rightArm.rotation.x = 0;
+      leftLeg.rotation.x = 0;
+      rightLeg.rotation.x = 0;
     }
   });
 
-  // KEYBOARD MOVEMENT
-  window.addEventListener("keydown", (event) => {
+  // KEYBOARD
+  window.addEventListener("keydown", event => {
     if (!playerMode) return;
 
     if (
@@ -136,54 +140,119 @@ export function setupPlayer(scene, camera) {
 
     const key = event.key.toLowerCase();
 
-    if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) {
+    if (
+      ["w", "a", "s", "d", "arrowup", "arrowdown",
+       "arrowleft", "arrowright", "shift"].includes(key)
+    ) {
       event.preventDefault();
       keys[key] = true;
     }
   });
 
-  window.addEventListener("keyup", (event) => {
-    const key = event.key.toLowerCase();
-    keys[key] = false;
+  window.addEventListener("keyup", event => {
+    keys[event.key.toLowerCase()] = false;
   });
 
   window.addEventListener("blur", () => {
-    for (const key in keys) keys[key] = false;
+    Object.keys(keys).forEach(key => delete keys[key]);
   });
 
-  // MOVEMENT LOOP
+  // WALKING ANIMATION AND MOVEMENT
+  function animatePlayer(delta) {
+    const forward = keys.w || keys.arrowup;
+    const backward = keys.s || keys.arrowdown;
+    const left = keys.a || keys.arrowleft;
+    const right = keys.d || keys.arrowright;
+
+    const moving = forward || backward || left || right;
+
+    if (moving) {
+      walkTime += delta * (keys.shift ? 12 : 8);
+
+      const swing = Math.sin(walkTime) * 0.65;
+
+      leftLeg.rotation.x = swing;
+      rightLeg.rotation.x = -swing;
+
+      leftArm.rotation.x = -swing * 0.75;
+      rightArm.rotation.x = swing * 0.75;
+
+      player.position.y =
+        -4 + Math.abs(Math.sin(walkTime * 2)) * 3;
+
+      const direction = new THREE.Vector3(
+        (right ? 1 : 0) - (left ? 1 : 0),
+        0,
+        (backward ? 1 : 0) - (forward ? 1 : 0)
+      ).normalize();
+
+      const speed = keys.shift ? 620 : 330;
+
+      player.position.addScaledVector(
+        direction,
+        speed * delta
+      );
+
+      player.rotation.y = Math.atan2(
+        direction.x,
+        direction.z
+      );
+
+    } else {
+      leftLeg.rotation.x = THREE.MathUtils.damp(
+        leftLeg.rotation.x, 0, 10, delta
+      );
+
+      rightLeg.rotation.x = THREE.MathUtils.damp(
+        rightLeg.rotation.x, 0, 10, delta
+      );
+
+      leftArm.rotation.x = THREE.MathUtils.damp(
+        leftArm.rotation.x, 0, 10, delta
+      );
+
+      rightArm.rotation.x = THREE.MathUtils.damp(
+        rightArm.rotation.x, 0, 10, delta
+      );
+
+      player.position.y = THREE.MathUtils.damp(
+        player.position.y, -4, 10, delta
+      );
+    }
+  }
+
+  // SMOOTH CAMERA
+  function updateCamera(delta) {
+    desiredCameraPosition.set(
+      player.position.x + cameraOffset.x,
+      player.position.y + cameraOffset.y,
+      player.position.z + cameraOffset.z
+    );
+
+    camera.position.lerp(
+      desiredCameraPosition,
+      1 - Math.exp(-5 * delta)
+    );
+
+    camera.lookAt(
+      player.position.x,
+      player.position.y + 65,
+      player.position.z
+    );
+  }
+
+  // GAME LOOP
   function moveLoop() {
     requestAnimationFrame(moveLoop);
 
+    const delta = Math.min(clock.getDelta(), 0.05);
+
     if (!playerMode) return;
 
-    const speed = keys.shift ? 110 : 45;
-    let moved = false;
-
-    if (keys.w || keys.arrowup) {
-      player.position.z -= speed;
-      moved = true;
-    }
-
-    if (keys.s || keys.arrowdown) {
-      player.position.z += speed;
-      moved = true;
-    }
-
-    if (keys.a || keys.arrowleft) {
-      player.position.x -= speed;
-      moved = true;
-    }
-
-    if (keys.d || keys.arrowright) {
-      player.position.x += speed;
-      moved = true;
-    }
-
-    if (moved) updateCamera();
+    animatePlayer(delta);
+    updateCamera(delta);
   }
 
+  setStatus("Improved Player ready!");
   moveLoop();
-
-  setStatus("Player ready. Click Player Mode to start.");
 }
