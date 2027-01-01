@@ -82,6 +82,10 @@ export function setupPlayer(scene, camera) {
 
   // PLAYER START POSITION
   player.position.set(0, 3, 0);
+
+  // PLAYER SIZE REDUCED
+  player.scale.setScalar(0.2);
+
   scene.add(player);
 
   // CAMERA SETTINGS
@@ -156,7 +160,7 @@ export function setupPlayer(scene, camera) {
   // MAP BOUNDARIES
   const MAP_HALF_WIDTH = 9000;
   const MAP_HALF_DEPTH = 5062.5;
-  const PLAYER_RADIUS = 30;
+  const PLAYER_RADIUS = 6;
 
   const obstacleBox = new THREE.Box3();
 
@@ -188,11 +192,9 @@ export function setupPlayer(scene, camera) {
 
     const hits = groundRaycaster.intersectObjects(roads, true);
 
-    // Road surface is higher than the original map.
     const surfaceY = hits.length ? hits[0].point.y : 1;
 
-    // Keep the player's shoes just above the surface.
-    return surfaceY + 2;
+    return surfaceY + 0.4;
   }
 
   // CAMERA VIEW SELECTOR
@@ -347,7 +349,10 @@ export function setupPlayer(scene, camera) {
 
     if (moving) {
       const direction = forward ? 1 : -1;
+
+      // SPEED UNCHANGED
       const speed = keys.shift ? 620 : 330;
+
       const distance = speed * delta * direction;
 
       const nextX =
@@ -375,7 +380,7 @@ export function setupPlayer(scene, camera) {
 
       player.position.y =
         getPlayerGroundY() +
-        Math.abs(Math.sin(walkTime * 2)) * 3;
+        Math.abs(Math.sin(walkTime * 2)) * 0.6;
 
     } else {
       leftLeg.rotation.x = THREE.MathUtils.damp(
@@ -418,13 +423,13 @@ export function setupPlayer(scene, camera) {
 
       desiredCameraPosition.set(
         player.position.x - Math.sin(yaw) * distance,
-        player.position.y + 235,
+        player.position.y + 47,
         player.position.z - Math.cos(yaw) * distance
       );
 
       cameraTarget.set(
         player.position.x,
-        player.position.y + 65,
+        player.position.y + 13,
         player.position.z
       );
 
@@ -448,13 +453,13 @@ export function setupPlayer(scene, camera) {
       // FIRST-PERSON
       desiredCameraPosition.set(
         player.position.x,
-        player.position.y + 105,
+        player.position.y + 21,
         player.position.z
       );
 
       cameraTarget.set(
         player.position.x + forwardX * 500,
-        player.position.y + 105,
+        player.position.y + 21,
         player.position.z + forwardZ * 500
       );
 
@@ -470,7 +475,7 @@ export function setupPlayer(scene, camera) {
 
       cameraTarget.set(
         player.position.x,
-        player.position.y + 30,
+        player.position.y + 6,
         player.position.z
       );
     }
@@ -495,6 +500,6 @@ export function setupPlayer(scene, camera) {
     updateCamera(delta);
   }
 
-  setStatus("Player ready. Road collision fix loaded.");
+  setStatus("Player ready. Reduced player size loaded.");
   moveLoop();
 }
