@@ -1,6 +1,7 @@
 
 import * as THREE from "three";
 import { createRoadMap } from "./buildings.js";
+import { setupEditor } from "./editor.js";
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x9bc8e2);
@@ -15,19 +16,14 @@ const camera = new THREE.PerspectiveCamera(
 camera.position.set(0, 8500, 6500);
 camera.lookAt(0, 0, 0);
 
-const renderer = new THREE.WebGLRenderer({
-  antialias: true
-});
-
+const renderer = new THREE.WebGLRenderer({antialias:true});
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 document.getElementById("game").appendChild(renderer.domElement);
 
-scene.add(
-  new THREE.HemisphereLight(0xffffff, 0x65734e, 2)
-);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x65734e, 2));
 
 const sun = new THREE.DirectionalLight(0xffffff, 2);
 sun.position.set(-500, 1000, 500);
@@ -35,24 +31,18 @@ scene.add(sun);
 
 const status = document.getElementById("status");
 
-const roadMap = createRoadMap(
-  THREE,
-  scene,
-  message => {
-    status.textContent = message;
-  }
-);
+const roadMap = createRoadMap(THREE, scene, message => {
+  status.textContent = message;
+});
 
 async function start() {
   try {
-    const result = await roadMap.load();
-
-    status.textContent =
-      `Road map ready | ${result.roads} road sections`;
+    await roadMap.load();
+    setupEditor(THREE, scene, camera, renderer);
+    status.textContent = "Baramati AI Editor ready!";
   } catch (error) {
     console.error(error);
-    status.textContent =
-      "Road loading failed: " + error.message;
+    status.textContent = "Loading failed: " + error.message;
   }
 }
 
@@ -67,9 +57,5 @@ start();
 window.addEventListener("resize", () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
-
-  renderer.setSize(
-    window.innerWidth,
-    window.innerHeight
-  );
+  renderer.setSize(window.innerWidth, window.innerHeight);
 });
