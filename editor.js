@@ -28,6 +28,18 @@ export function setupEditor(THREE, scene, camera, renderer) {
   let roadPoints = [];
   let roadMarkers = [];
 
+  // FREE MAP PAN
+  let panning = false;
+  let panPointerId = null;
+  let panLastX = 0;
+  let panLastY = 0;
+  const panPlane = new THREE.Plane(
+    new THREE.Vector3(0, 1, 0), 0
+  );
+  const panStartPoint = new THREE.Vector3();
+  const panCurrentPoint = new THREE.Vector3();
+  const panCameraTarget = new THREE.Vector3();
+
   const roadInfo = document.getElementById("roadInfo");
 
   function say(message) {
@@ -55,7 +67,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
     redoStack = [];
   }
 
-  // CREATE OBJECT
   function makeObject(type, position) {
     const group = new THREE.Group();
     group.userData.kind = type;
@@ -140,7 +151,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
     return group;
   }
 
-  // SELECT OBJECT
   function selectObject(obj) {
     selected = obj;
 
@@ -150,7 +160,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
     }
   }
 
-  // MAP POSITION
   function getGroundPoint(event) {
     const rect = canvas.getBoundingClientRect();
 
@@ -168,7 +177,39 @@ export function setupEditor(THREE, scene, camera, renderer) {
     return null;
   }
 
-  // ROAD POINT MARKERS
+  // PAN HELPERS
+  function getPanPoint(event) {
+    const rect = canvas.getBoundingClientRect();
+
+    pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
+    raycaster.setFromCamera(pointer, camera);
+
+    const point = new THREE.Vector3();
+
+    if (raycaster.ray.intersectPlane(panPlane, point)) {
+      return point;
+    }
+
+    return null;
+  }
+
+  function stopPan(event) {
+    if (!panning) return;
+
+    panning = false;
+
+    if (
+      panPointerId !== null &&
+      canvas.hasPointerCapture(panPointerId)
+    ) {
+      canvas.releasePointerCapture(panPointerId);
+    }
+
+    panPointerId = null;
+  }
+
   function clearRoadMarkers() {
     roadMarkers.forEach(marker => {
       scene.remove(marker);
@@ -223,7 +264,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
     say("Road cancelled.");
   }
 
-  // SMOOTH ROAD CURVE
   function createRoadCurve(points) {
     return new THREE.CatmullRomCurve3(
       points,
@@ -232,7 +272,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
     );
   }
 
-  // ROAD SURFACE GEOMETRY
   function createRoadGeometry(curve, width) {
     const divisions = Math.max(80, roadPoints.length * 40);
     const vertices = [];
@@ -274,15 +313,8 @@ export function setupEditor(THREE, scene, camera, renderer) {
     return geometry;
   }
 
-  // ROAD STRIP
   function createRoadStrip(
-    curve,
-    offset,
-    stripWidth,
-    start,
-    end,
-    color,
-    height = 7
+    curve, offset, stripWidth, start, end, color, height = 7
   ) {
     const divisions = Math.max(80, roadPoints.length * 40);
     const vertices = [];
@@ -338,7 +370,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
     return strip;
   }
 
-  // CENTRE DIVIDER
   function createCentreDivider(curve, width) {
     const dividerWidth = Math.min(5, width * 0.06);
     const dividerHeight = 10;
@@ -360,12 +391,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
     group.add(base);
 
     const top = createRoadStrip(
-      curve,
-      0,
-      dividerWidth * 0.65,
-      0,
-      1,
-      0xe3e3e3,
+      curve, 0, dividerWidth * 0.65, 0, 1, 0xe3e3e3,
       8 + dividerHeight
     );
 
@@ -379,13 +405,8 @@ export function setupEditor(THREE, scene, camera, renderer) {
 
       group.add(
         createRoadStrip(
-          curve,
-          0,
-          dividerWidth * 0.8,
-          start,
-          end,
-          0xf4c542,
-          8 + dividerHeight + 0.5
+          curve, 0, dividerWidth * 0.8,
+          start, end, 0xf4c542, 8 + dividerHeight + 0.5
         )
       );
     }
@@ -393,7 +414,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
     return group;
   }
 
-  // LANE DIRECTION ARROW
   function createDirectionArrow(curve, t, offset, direction) {
     const center = curve.getPointAt(t);
     const tangent = curve.getTangentAt(t).normalize();
@@ -408,13 +428,10 @@ export function setupEditor(THREE, scene, camera, renderer) {
     const group = new THREE.Group();
 
     const shaft = createRoadStrip(
-      curve,
-      offset,
-      2.5,
+      curve, offset, 2.5,
       Math.max(0, t - 0.025),
       Math.min(1, t + 0.025),
-      0xf4f0dc,
-      8
+      0xf4f0dc, 8
     );
 
     group.add(shaft);
@@ -447,21 +464,15 @@ export function setupEditor(THREE, scene, camera, renderer) {
     const arrowPosition = center.clone()
       .addScaledVector(side, offset);
 
-    arrow.position.set(
-      arrowPosition.x,
-      8.5,
-      arrowPosition.z
-    );
+    arrow.position.set(arrowPosition.x, 8.5, arrowPosition.z);
 
     group.add(arrow);
     return group;
   }
 
-  // SAVE MAP: OBJECTS + ROADS
   function saveMap() {
     const data = {
       objects: snapshotObjects(),
-
       roads: generatedRoads.map(road => ({
         points: road.userData.roadPoints,
         settings: road.userData.roadSettings
@@ -473,7 +484,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
         "baramati-editor-map",
         JSON.stringify(data)
       );
-
       say("Complete map saved, including roads!");
     } catch (error) {
       console.error(error);
@@ -481,7 +491,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
     }
   }
 
-  // REALISTIC CUSTOM LANE ROAD
   function finishRoad() {
     if (roadPoints.length < 2) {
       say("Road ke liye kam se kam 2 points chahiye.");
@@ -494,13 +503,11 @@ export function setupEditor(THREE, scene, camera, renderer) {
     const trafficInput = document.getElementById("roadTraffic");
 
     const width = Math.max(
-      20,
-      Math.min(300, Number(widthInput?.value) || 100)
+      20, Math.min(300, Number(widthInput?.value) || 100)
     );
 
     const laneCount = Math.max(
-      1,
-      Math.min(8, Math.floor(Number(lanesInput?.value) || 2))
+      1, Math.min(8, Math.floor(Number(lanesInput?.value) || 2))
     );
 
     const hasDivider = dividerInput?.checked ?? true;
@@ -512,7 +519,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
     }
 
     const savedPoints = roadPoints.map(point => point.toArray());
-
     const curve = createRoadCurve(roadPoints);
 
     const roadGroup = new THREE.Group();
@@ -531,23 +537,19 @@ export function setupEditor(THREE, scene, camera, renderer) {
     road.userData.kind = "road";
     roadGroup.add(road);
 
-    // ROAD EDGE LINES
     const edgeOffset = width / 2 - 1;
 
     roadGroup.add(
       createRoadStrip(curve, edgeOffset, 1, 0, 1, 0xe8e8e8, 8)
     );
-
     roadGroup.add(
       createRoadStrip(curve, -edgeOffset, 1, 0, 1, 0xe8e8e8, 8)
     );
 
-    // LANE CALCULATION
     const dividerWidth = hasDivider ? Math.min(5, width * 0.06) : 0;
     const usableWidth = width - dividerWidth - 4;
     const laneWidth = usableWidth / laneCount;
 
-    // LANE SEPARATION MARKINGS
     if (!hasDivider) {
       for (let i = 1; i < laneCount; i++) {
         const offset = -width / 2 + i * laneWidth;
@@ -559,25 +561,17 @@ export function setupEditor(THREE, scene, camera, renderer) {
 
           roadGroup.add(
             createRoadStrip(
-              curve,
-              offset,
-              0.7,
-              start,
-              end,
-              0xf5f1d8,
-              8
+              curve, offset, 0.7, start, end, 0xf5f1d8, 8
             )
           );
         }
       }
     }
 
-    // CENTRE DIVIDER
     if (hasDivider) {
       roadGroup.add(createCentreDivider(curve, width));
     }
 
-    // DIRECTIONAL LANE MARKINGS
     const directionCount = trafficDirection === "both" ? 2 : 1;
     const lanesPerDirection = Math.ceil(laneCount / directionCount);
 
@@ -591,15 +585,12 @@ export function setupEditor(THREE, scene, camera, renderer) {
       roadGroup.add(
         createDirectionArrow(curve, 0.25, offset, direction)
       );
-
       roadGroup.add(
         createDirectionArrow(curve, 0.75, offset, direction)
       );
     }
 
-    // SAVE ROAD SETTINGS AND POINTS
     roadGroup.userData.roadPoints = savedPoints;
-
     roadGroup.userData.roadSettings = {
       width,
       laneCount,
@@ -616,21 +607,10 @@ export function setupEditor(THREE, scene, camera, renderer) {
     clearRoadMarkers();
     updateRoadInfo();
 
-    say(
-      "Road created and saved: " +
-      laneCount +
-      " lanes, width " +
-      width +
-      ", divider " +
-      (hasDivider ? "ON" : "OFF") +
-      ", traffic " +
-      trafficDirection
-    );
-
+    say("Road created successfully.");
     saveMap();
   }
 
-  // FIND OBJECT UNDER MOUSE
   function findObjectAt(event) {
     const rect = canvas.getBoundingClientRect();
 
@@ -655,7 +635,89 @@ export function setupEditor(THREE, scene, camera, renderer) {
     return obj;
   }
 
-  // PLACE OR SELECT / ROAD POINT
+  // RIGHT CLICK + DRAG = FREE MAP PAN
+  canvas.addEventListener("contextmenu", event => {
+    event.preventDefault();
+  });
+
+  canvas.addEventListener("pointerdown", event => {
+    if (event.button !== 2) return;
+
+    const playerButton = document.getElementById("playerMode");
+
+    // Player mode ke right-click camera controls ko preserve karo.
+    if (playerButton?.textContent.includes("ON")) return;
+
+    event.preventDefault();
+
+    if (roadMode) {
+      say("Map pan active. Road points ke liye left-click use karo.");
+    }
+
+    const point = getPanPoint(event);
+    if (!point) return;
+
+    panning = true;
+    panPointerId = event.pointerId;
+    panLastX = event.clientX;
+    panLastY = event.clientY;
+    panStartPoint.copy(point);
+
+    canvas.setPointerCapture(event.pointerId);
+    say("Map pan: drag karke map move karo.");
+  });
+
+  canvas.addEventListener("pointermove", event => {
+    if (panning) {
+      const point = getPanPoint(event);
+
+      if (point) {
+        const dx = panStartPoint.x - point.x;
+        const dz = panStartPoint.z - point.z;
+
+        camera.position.x += dx;
+        camera.position.z += dz;
+
+        panStartPoint.copy(point);
+      }
+
+      panLastX = event.clientX;
+      panLastY = event.clientY;
+      return;
+    }
+
+    if (!dragging) return;
+
+    if (
+      Math.hypot(
+        event.clientX - downX,
+        event.clientY - downY
+      ) > 3
+    ) {
+      dragMoved = true;
+    }
+
+    if (!dragMoved) return;
+
+    const point = getGroundPoint(event);
+    if (!point) return;
+
+    dragging.position.x = point.x;
+    dragging.position.z = point.z;
+  });
+
+  canvas.addEventListener("pointerup", event => {
+    if (panning && event.pointerId === panPointerId) {
+      stopPan(event);
+    }
+  });
+
+  canvas.addEventListener("pointercancel", event => {
+    if (panning && event.pointerId === panPointerId) {
+      stopPan(event);
+    }
+  });
+
   canvas.addEventListener("pointerdown", event => {
     if (event.button !== 0) return;
 
@@ -671,7 +733,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
       saveHistory();
 
       const obj = makeObject(objectType.value, point);
-
       selectObject(obj);
       placing = false;
 
@@ -692,42 +753,17 @@ export function setupEditor(THREE, scene, camera, renderer) {
       downY = event.clientY;
 
       canvas.setPointerCapture(event.pointerId);
-
       say("Selected. Drag to move, Q/E to rotate, +/- to resize.");
 
     } else if (selected) {
       saveHistory();
-
       selected.position.x = point.x;
       selected.position.z = point.z;
-
       say("Selected object moved.");
 
     } else {
       say("Choose an object or select an existing one.");
     }
-  });
-
-  // DRAG OBJECT
-  canvas.addEventListener("pointermove", event => {
-    if (!dragging) return;
-
-    if (
-      Math.hypot(
-        event.clientX - downX,
-        event.clientY - downY
-      ) > 3
-    ) {
-      dragMoved = true;
-    }
-
-    if (!dragMoved) return;
-
-    const point = getGroundPoint(event);
-    if (!point) return;
-
-    dragging.position.x = point.x;
-    dragging.position.z = point.z;
   });
 
   function finishDrag(event) {
@@ -750,7 +786,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
   canvas.addEventListener("pointerup", finishDrag);
   canvas.addEventListener("pointercancel", finishDrag);
 
-  // ROTATE
   function rotateSelected(direction) {
     if (!selected) {
       say("Select an object first.");
@@ -762,7 +797,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
     say("Object rotated.");
   }
 
-  // RESIZE
   function resizeSelected(multiplier) {
     if (!selected) {
       say("Select an object first.");
@@ -781,7 +815,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
     say("Object size changed.");
   }
 
-  // DELETE OBJECT
   function deleteSelected() {
     if (!selected) {
       say("Pehle object select karo.");
@@ -799,20 +832,14 @@ export function setupEditor(THREE, scene, camera, renderer) {
   }
 
   const deleteButton = document.getElementById("deleteObject");
+  if (deleteButton) deleteButton.onclick = deleteSelected;
 
-  if (deleteButton) {
-    deleteButton.onclick = deleteSelected;
-  }
-
-  // KEYBOARD CONTROLS
   function keyboardHandler(event) {
     if (
       event.target instanceof HTMLInputElement ||
       event.target instanceof HTMLTextAreaElement ||
       event.target instanceof HTMLSelectElement
-    ) {
-      return;
-    }
+    ) return;
 
     const key = event.key.toLowerCase();
 
@@ -831,16 +858,13 @@ export function setupEditor(THREE, scene, camera, renderer) {
 
   window.addEventListener("keydown", keyboardHandler);
 
-  // MOUSE WHEEL
   canvas.addEventListener("wheel", event => {
     const playerButton = document.getElementById("playerMode");
 
     if (
       playerButton &&
       playerButton.textContent.includes("ON")
-    ) {
-      return;
-    }
+    ) return;
 
     if (!selected) return;
 
@@ -848,7 +872,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
     resizeSelected(event.deltaY < 0 ? 1.05 : 0.95);
   }, { passive: false });
 
-  // CHAT COMMANDS
   function runCommand(raw) {
     const text = raw.toLowerCase().trim();
 
@@ -914,7 +937,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
       objectType.value = match[0];
       placing = true;
       roadMode = false;
-
       say(match[0] + " selected. Now click on the map.");
       return;
     }
@@ -922,7 +944,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
     say("Command supported nahi hai. Object ka naam likho.");
   }
 
-  // RESTORE OBJECTS
   function restore(snapshot) {
     objects.forEach(obj => scene.remove(obj));
     objects.length = 0;
@@ -943,10 +964,8 @@ export function setupEditor(THREE, scene, camera, renderer) {
     });
   }
 
-  // LOAD SAVED OBJECTS AND ROADS
   function loadSaved() {
     const raw = localStorage.getItem("baramati-editor-map");
-
     if (!raw) return;
 
     try {
@@ -969,7 +988,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
         }
       });
 
-      // RESTORE ALL ROADS
       if (!Array.isArray(data) && Array.isArray(data.roads)) {
         data.roads.forEach(savedRoad => {
           if (
@@ -1012,7 +1030,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
     }
   }
 
-  // SEND BUTTON
   document.getElementById("send").onclick = () => {
     runCommand(command.value);
     command.value = "";
@@ -1025,39 +1042,33 @@ export function setupEditor(THREE, scene, camera, renderer) {
     }
   });
 
-  // ROAD BUTTONS
   document.getElementById("startRoad").onclick = () => {
     placing = false;
     roadMode = true;
     roadPoints = [];
     clearRoadMarkers();
     updateRoadInfo();
-
-    say("Road mode ON. Click map to add road points.");
+    say("Road mode ON. Left-click map to add road points.");
   };
 
   document.getElementById("undoRoadPoint").onclick = undoRoadPoint;
   document.getElementById("finishRoad").onclick = finishRoad;
   document.getElementById("cancelRoad").onclick = cancelRoad;
 
-  // PLACE MODE
   document.getElementById("placeMode").onclick = () => {
     roadMode = false;
     placing = true;
-    say("Placement enabled. Click the map.");
+    say("Placement enabled. Left-click the map.");
   };
 
-  // SELECT MODE
   document.getElementById("selectMode").onclick = () => {
     roadMode = false;
     placing = false;
     say("Select mode enabled.");
   };
 
-  // SAVE BUTTON
   document.getElementById("save").onclick = saveMap;
 
-  // UNDO
   document.getElementById("undo").onclick = () => {
     if (!undoStack.length) {
       say("Nothing to undo.");
@@ -1066,11 +1077,9 @@ export function setupEditor(THREE, scene, camera, renderer) {
 
     redoStack.push(snapshotObjects());
     restore(undoStack.pop());
-
     say("Undo complete.");
   };
 
-  // REDO
   document.getElementById("redo").onclick = () => {
     if (!redoStack.length) {
       say("Nothing to redo.");
@@ -1079,11 +1088,9 @@ export function setupEditor(THREE, scene, camera, renderer) {
 
     undoStack.push(snapshotObjects());
     restore(redoStack.pop());
-
     say("Redo complete.");
   };
 
-  // VOICE COMMAND
   const SpeechRecognition =
     window.SpeechRecognition || window.webkitSpeechRecognition;
 
@@ -1118,7 +1125,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
 
   loadSaved();
 
-  say("Baramati Editor and AI Road Generator ready!");
+  say("Baramati Editor ready. Right-click + drag to pan map.");
 
   return {
     runCommand,
