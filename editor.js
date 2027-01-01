@@ -168,7 +168,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
     return null;
   }
 
-  // ROAD GENERATOR
+  // ROAD POINT MARKERS
   function clearRoadMarkers() {
     roadMarkers.forEach(marker => {
       scene.remove(marker);
@@ -233,15 +233,12 @@ export function setupEditor(THREE, scene, camera, renderer) {
   }
 
   // ROAD SURFACE GEOMETRY
-  function createRoadGeometry(curve, width, start = 0, end = 1) {
-    const divisions = Math.max(40, roadPoints.length * 30);
+  function createRoadGeometry(curve, width) {
+    const divisions = Math.max(80, roadPoints.length * 40);
     const vertices = [];
     const indices = [];
 
-    const first = Math.floor(start * divisions);
-    const last = Math.ceil(end * divisions);
-
-    for (let i = first; i <= last; i++) {
+    for (let i = 0; i <= divisions; i++) {
       const t = i / divisions;
       const center = curve.getPointAt(t);
       const tangent = curve.getTangentAt(t).normalize();
@@ -257,8 +254,8 @@ export function setupEditor(THREE, scene, camera, renderer) {
         center.x - side.x * half, 6, center.z - side.z * half
       );
 
-      if (i < last) {
-        const a = (i - first) * 2;
+      if (i < divisions) {
+        const a = i * 2;
         indices.push(a, a + 1, a + 2);
         indices.push(a + 1, a + 3, a + 2);
       }
@@ -277,9 +274,17 @@ export function setupEditor(THREE, scene, camera, renderer) {
     return geometry;
   }
 
-  // ROAD MARKING STRIP
-  function createRoadStrip(curve, offset, stripWidth, start, end, color) {
-    const divisions = Math.max(40, roadPoints.length * 30);
+  // ROAD STRIP
+  function createRoadStrip(
+    curve,
+    offset,
+    stripWidth,
+    start,
+    end,
+    color,
+    height = 7
+  ) {
+    const divisions = Math.max(80, roadPoints.length * 40);
     const vertices = [];
     const indices = [];
 
@@ -299,8 +304,8 @@ export function setupEditor(THREE, scene, camera, renderer) {
       const half = stripWidth / 2;
 
       vertices.push(
-        middle.x + side.x * half, 7, middle.z + side.z * half,
-        middle.x - side.x * half, 7, middle.z - side.z * half
+        middle.x + side.x * half, height, middle.z + side.z * half,
+        middle.x - side.x * half, height, middle.z - side.z * half
       );
 
       if (i < last) {
@@ -320,19 +325,148 @@ export function setupEditor(THREE, scene, camera, renderer) {
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
 
-    const material = new THREE.MeshBasicMaterial({
-      color,
-      side: THREE.DoubleSide,
-      depthWrite: false
-    });
+    const strip = new THREE.Mesh(
+      geometry,
+      new THREE.MeshBasicMaterial({
+        color,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      })
+    );
 
-    const strip = new THREE.Mesh(geometry, material);
     strip.userData.kind = "roadMarking";
-
     return strip;
   }
 
-  // REALISTIC ROAD
+  // RAISED CENTRE DIVIDER
+  function createCentreDivider(curve, width) {
+    const dividerWidth = Math.min(5, width * 0.06);
+    const dividerHeight = 10;
+
+    const group = new THREE.Group();
+
+    // Concrete base
+    const base = new THREE.Mesh(
+      createRoadStrip(
+        curve,
+        0,
+        dividerWidth,
+        0,
+        1,
+        0xb9b9b9,
+        8
+      ),
+      new THREE.MeshStandardMaterial({
+        color: 0xb8b8b8,
+        roughness: 1,
+        side: THREE.DoubleSide
+      })
+    );
+
+    base.userData.kind = "roadDivider";
+    group.add(base);
+
+    // Top divider surface
+    const top = createRoadStrip(
+      curve,
+      0,
+      dividerWidth * 0.65,
+      0,
+      1,
+      0xe3e3e3,
+      8 + dividerHeight
+    );
+
+    group.add(top);
+
+    // Yellow reflective divider markings
+    const dashCount = Math.max(8, roadPoints.length * 8);
+
+    for (let i = 0; i < dashCount; i++) {
+      const start = i / dashCount;
+      const end = Math.min(start + 0.5 / dashCount, 1);
+
+      group.add(
+        createRoadStrip(
+          curve,
+          0,
+          dividerWidth * 0.8,
+          start,
+          end,
+          0xf4c542,
+          8 + dividerHeight + 0.5
+        )
+      );
+    }
+
+    return group;
+  }
+
+  // LANE DIRECTION ARROW
+  function createDirectionArrow(curve, t, offset, direction) {
+    const center = curve.getPointAt(t);
+    const tangent = curve.getTangentAt(t).normalize();
+
+    const side = new THREE.Vector3()
+      .crossVectors(tangent, new THREE.Vector3(0, 1, 0))
+      .normalize();
+
+    const arrowLength = 22;
+    const arrowWidth = 12;
+
+    const group = new THREE.Group();
+
+    const shaft = createRoadStrip(
+      curve,
+      offset,
+      2.5,
+      Math.max(0, t - 0.025),
+      Math.min(1, t + 0.025),
+      0xf4f0dc,
+      8
+    );
+
+    group.add(shaft);
+
+    const arrowShape = new THREE.Shape();
+    arrowShape.moveTo(0, arrowLength / 2);
+    arrowShape.lineTo(arrowWidth / 2, -arrowLength / 2);
+    arrowShape.lineTo(0, -arrowLength / 4);
+    arrowShape.lineTo(-arrowWidth / 2, -arrowLength / 2);
+    arrowShape.closePath();
+
+    const arrowGeometry = new THREE.ShapeGeometry(arrowShape);
+
+    const arrow = new THREE.Mesh(
+      arrowGeometry,
+      new THREE.MeshBasicMaterial({
+        color: 0xf4f0dc,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      })
+    );
+
+    arrow.rotation.x = -Math.PI / 2;
+    arrow.rotation.y = Math.atan2(tangent.x, tangent.z);
+
+    if (direction < 0) {
+      arrow.rotation.y += Math.PI;
+    }
+
+    const arrowPosition = center.clone()
+      .addScaledVector(side, offset);
+
+    arrow.position.set(
+      arrowPosition.x,
+      8.5,
+      arrowPosition.z
+    );
+
+    group.add(arrow);
+    return group;
+  }
+
+  // REALISTIC CUSTOM LANE ROAD
   function finishRoad() {
     if (roadPoints.length < 2) {
       say("Road ke liye kam se kam 2 points chahiye.");
@@ -340,18 +474,34 @@ export function setupEditor(THREE, scene, camera, renderer) {
     }
 
     const widthInput = document.getElementById("roadWidth");
+    const lanesInput = document.getElementById("roadLanes");
+    const dividerInput = document.getElementById("roadDivider");
+    const trafficInput = document.getElementById("roadTraffic");
 
     const width = Math.max(
       20,
       Math.min(300, Number(widthInput?.value) || 100)
     );
 
+    const laneCount = Math.max(
+      1,
+      Math.min(8, Math.floor(Number(lanesInput?.value) || 2))
+    );
+
+    const hasDivider = dividerInput?.checked ?? true;
+    const trafficDirection = trafficInput?.value || "both";
+
+    if (hasDivider && laneCount < 2) {
+      say("Centre divider ke liye kam se kam 2 lanes rakho.");
+      return;
+    }
+
     const curve = createRoadCurve(roadPoints);
 
     const roadGroup = new THREE.Group();
     roadGroup.userData.kind = "road";
 
-    // Asphalt base
+    // ASPHALT SURFACE
     const road = new THREE.Mesh(
       createRoadGeometry(curve, width),
       new THREE.MeshStandardMaterial({
@@ -365,28 +515,91 @@ export function setupEditor(THREE, scene, camera, renderer) {
     road.userData.kind = "road";
     roadGroup.add(road);
 
-    // White edge lines
-    const edgeOffset = width / 2 - 0.45;
+    // ROAD EDGE LINES
+    const edgeOffset = width / 2 - 1;
 
     roadGroup.add(
-      createRoadStrip(curve, edgeOffset, 0.45, 0, 1, 0xe8e8e8)
+      createRoadStrip(
+        curve, edgeOffset, 1, 0, 1, 0xe8e8e8, 8
+      )
     );
 
     roadGroup.add(
-      createRoadStrip(curve, -edgeOffset, 0.45, 0, 1, 0xe8e8e8)
+      createRoadStrip(
+        curve, -edgeOffset, 1, 0, 1, 0xe8e8e8, 8
+      )
     );
 
-    // Broken centre line
-    const dashCount = Math.max(8, roadPoints.length * 12);
+    // LANE CALCULATION
+    const dividerWidth = hasDivider ? Math.min(5, width * 0.06) : 0;
+    const usableWidth = width - dividerWidth - 4;
+    const laneWidth = usableWidth / laneCount;
 
-    for (let i = 0; i < dashCount; i++) {
-      const start = i / dashCount;
-      const end = Math.min(start + 0.45 / dashCount, 1);
+    // LANE SEPARATION MARKINGS
+    if (hasDivider) {
+      roadGroup.add(createCentreDivider(curve, width));
+    } else {
+      for (let i = 1; i < laneCount; i++) {
+        const offset = -width / 2 + i * laneWidth;
+
+        const dashCount = Math.max(12, roadPoints.length * 10);
+
+        for (let d = 0; d < dashCount; d++) {
+          const start = d / dashCount;
+          const end = Math.min(start + 0.5 / dashCount, 1);
+
+          roadGroup.add(
+            createRoadStrip(
+              curve,
+              offset,
+              0.7,
+              start,
+              end,
+              0xf5f1d8,
+              8
+            )
+          );
+        }
+      }
+    }
+
+    // DIRECTIONAL LANE MARKINGS
+    const directionCount = trafficDirection === "both" ? 2 : 1;
+    const lanesPerDirection = Math.ceil(laneCount / directionCount);
+
+    for (let i = 0; i < laneCount; i++) {
+      const offset = -width / 2 + (i + 0.5) * laneWidth;
+
+      const direction = trafficDirection === "both"
+        ? (i < lanesPerDirection ? 1 : -1)
+        : 1;
 
       roadGroup.add(
-        createRoadStrip(curve, 0, 0.35, start, end, 0xf5f1d8)
+        createDirectionArrow(
+          curve,
+          0.25,
+          offset,
+          direction
+        )
+      );
+
+      roadGroup.add(
+        createDirectionArrow(
+          curve,
+          0.75,
+          offset,
+          direction
+        )
       );
     }
+
+    // ROAD GROUP DETAILS
+    roadGroup.userData.roadSettings = {
+      width,
+      laneCount,
+      hasDivider,
+      trafficDirection
+    };
 
     scene.add(roadGroup);
     generatedRoads.push(roadGroup);
@@ -397,7 +610,16 @@ export function setupEditor(THREE, scene, camera, renderer) {
     clearRoadMarkers();
     updateRoadInfo();
 
-    say("Realistic 3D Road successfully created!");
+    say(
+      "Road created: " +
+      laneCount +
+      " lanes, width " +
+      width +
+      ", divider " +
+      (hasDivider ? "ON" : "OFF") +
+      ", traffic " +
+      trafficDirection
+    );
   }
 
   // FIND OBJECT UNDER MOUSE
