@@ -3,1115 +3,828 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Baramati 3D City Simulator</title>
 
 <style>
-* { box-sizing: border-box; }
-
-body {
-    margin: 0;
-    overflow: hidden;
-    font-family: Arial, sans-serif;
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;font-family:Arial}
+#game{position:fixed;inset:0}
+#ui{
+ position:fixed;top:12px;left:12px;z-index:5;
+ background:#101820eF;color:white;padding:14px;
+ border-radius:12px;max-width:290px
 }
-
-#game {
-    position: fixed;
-    inset: 0;
+h2{color:#ffc400;margin:0 0 10px}
+button{
+ background:#ffb900;border:0;padding:9px;
+ margin:3px;border-radius:6px;font-weight:bold
 }
-
-#ui {
-    position: fixed;
-    top: 12px;
-    left: 12px;
-    z-index: 5;
-    background: #101820dd;
-    color: white;
-    padding: 14px;
-    border-radius: 12px;
-    max-width: 280px;
-}
-
-h2 {
-    color: #ffc400;
-    margin-top: 0;
-}
-
-button {
-    background: #ffb900;
-    border: 0;
-    padding: 9px;
-    margin: 3px;
-    border-radius: 6px;
-    cursor: pointer;
-    font-weight: bold;
-}
-
-#roadStatus {
-    color: #9eff9e;
-    font-size: 12px;
-}
-
-#help {
-    position: fixed;
-    bottom: 12px;
-    left: 50%;
-    transform: translateX(-50%);
-    background: #101820dd;
-    color: white;
-    padding: 10px;
-    border-radius: 8px;
+#roadStatus{color:#9eff9e;font-size:12px}
+#help{
+ position:fixed;bottom:12px;left:50%;
+ transform:translateX(-50%);
+ background:#101820eF;color:white;
+ padding:10px;border-radius:8px;
+ white-space:nowrap
 }
 </style>
 
 <script type="importmap">
 {
-  "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
-  }
+ "imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+ }
 }
 </script>
 </head>
 
 <body>
-
 <div id="game"></div>
 
 <div id="ui">
-    <h2>BARAMATI CITY</h2>
-    <p>3D City Simulator</p>
-    <p id="speed">Speed: 0 km/h</p>
-    <p id="status">Loading car...</p>
-    <p id="roadStatus">Loading real roads...</p>
-
-    <button id="cameraBtn">Change Camera</button>
-    <button id="nightBtn">Day / Night</button>
-    <button id="resetBtn">Reset Car</button>
+ <h2>BARAMATI CITY</h2>
+ <p>3D City Driving Simulator</p>
+ <p id="speed">Speed: 0 km/h</p>
+ <p id="status">Loading city...</p>
+ <p id="roadStatus">Loading roads and buildings...</p>
+ <button id="cameraBtn">Change Camera</button>
+ <button id="nightBtn">Day / Night</button>
+ <button id="resetBtn">Reset Car</button>
 </div>
 
 <div id="help">
-    W Accelerate | S Brake | A Left | D Right
+ W Accelerate | S Brake | A Left | D Right
 </div>
 
 <script type="module">
-
 import * as THREE from "three";
-
-import { GLTFLoader } from
+import {GLTFLoader} from
 "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/loaders/GLTFLoader.js";
 
-// ======================================
+// ===================================
 // SCENE
-// ======================================
+// ===================================
 
-const scene = new THREE.Scene();
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x87ceeb);
+scene.fog=new THREE.Fog(0x87ceeb,1500,9000);
 
-scene.background = new THREE.Color(0x87ceeb);
-
-scene.fog = new THREE.Fog(
-    0x87ceeb,
-    1800,
-    10000
+const camera=new THREE.PerspectiveCamera(
+ 65,innerWidth/innerHeight,0.1,15000
 );
 
-const camera = new THREE.PerspectiveCamera(
-    65,
-    innerWidth / innerHeight,
-    0.1,
-    20000
-);
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+renderer.shadowMap.enabled=true;
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+document.getElementById("game").appendChild(renderer.domElement);
 
-const renderer = new THREE.WebGLRenderer({
-    antialias: true
-});
+scene.add(new THREE.HemisphereLight(0xffffff,0x63724e,2));
 
-renderer.setSize(innerWidth, innerHeight);
-
-renderer.setPixelRatio(
-    Math.min(devicePixelRatio, 1.5)
-);
-
-renderer.shadowMap.enabled = true;
-
-renderer.outputColorSpace = THREE.SRGBColorSpace;
-
-document.getElementById("game")
-.appendChild(renderer.domElement);
-
-// ======================================
-// LIGHTING
-// ======================================
-
-scene.add(
-    new THREE.HemisphereLight(
-        0xffffff,
-        0x65715a,
-        2
-    )
-);
-
-const sun = new THREE.DirectionalLight(
-    0xffffff,
-    3
-);
-
-sun.position.set(-100, 150, 80);
-
-sun.castShadow = true;
-
-sun.shadow.mapSize.set(2048, 2048);
-
+const sun=new THREE.DirectionalLight(0xffffff,2.5);
+sun.position.set(-200,300,100);
+sun.castShadow=true;
 scene.add(sun);
 
-// ======================================
-// BASIC FUNCTIONS
-// ======================================
-
-function material(color) {
-    return new THREE.MeshStandardMaterial({
-        color: color,
-        roughness: 0.8
-    });
-}
-
-function createBox(
-    width,
-    height,
-    depth,
-    mat,
-    x,
-    y,
-    z,
-    parent = scene
-) {
-    const object = new THREE.Mesh(
-        new THREE.BoxGeometry(width, height, depth),
-        mat
-    );
-
-    object.position.set(x, y, z);
-
-    object.castShadow = true;
-    object.receiveShadow = true;
-
-    parent.add(object);
-
-    return object;
-}
-
-// ======================================
-// GROUND
-// ======================================
-
-createBox(
-    16000,
-    1,
-    16000,
-    material(0x65944c),
-    0,
-    -0.6,
-    0
-);
-
-// ======================================
-// REAL BARAMATI ROAD NETWORK
-// OpenStreetMap Overpass API
-// ======================================
-
-const MAP_CENTER = {
-    lat: 18.151,
-    lon: 74.580
-};
-
-// Baramati city coverage
-const BBOX = {
-    south: 18.095,
-    west: 74.515,
-    north: 18.207,
-    east: 74.645
-};
-
-const roadStatus =
-document.getElementById("roadStatus");
-
-function geoToWorld(lat, lon) {
-
-    const x =
-    (lon - MAP_CENTER.lon) *
-    111320 *
-    Math.cos(MAP_CENTER.lat * Math.PI / 180);
-
-    const z =
-    -(lat - MAP_CENTER.lat) * 111320;
-
-    return { x, z };
-}
-
-// Road name label
-function addRoadLabel(name, x, z) {
-
-    const canvas = document.createElement("canvas");
-
-    canvas.width = 512;
-    canvas.height = 100;
-
-    const ctx = canvas.getContext("2d");
-
-    ctx.fillStyle = "#101820";
-    ctx.fillRect(0, 0, 512, 100);
-
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "bold 38px Arial";
-    ctx.textAlign = "center";
-
-    ctx.fillText(name, 256, 60);
-
-    const texture = new THREE.CanvasTexture(canvas);
-
-    const label = new THREE.Mesh(
-        new THREE.PlaneGeometry(55, 11),
-        new THREE.MeshBasicMaterial({
-            map: texture,
-            transparent: true,
-            side: THREE.DoubleSide
-        })
-    );
-
-    label.position.set(x, 12, z);
-    label.rotation.x = -Math.PI / 2;
-
-    scene.add(label);
-}
-
-// Load real road data
-async function loadBaramatiRoads() {
-
-    const query = `
-    [out:json][timeout:45];
-
-    (
-      way["highway"~"motorway|trunk|primary|secondary|tertiary|unclassified|residential|service|living_street"]
-      (${BBOX.south},${BBOX.west},${BBOX.north},${BBOX.east});
-    );
-
-    out geom;
-    `;
-
-    const servers = [
-        "https://overpass-api.de/api/interpreter?data=",
-        "https://overpass.kumi.systems/api/interpreter?data="
-    ];
-
-    let data = null;
-
-    for (const server of servers) {
-
-        try {
-
-            const response = await fetch(
-                server + encodeURIComponent(query)
-            );
-
-            if (!response.ok) {
-                throw new Error("OSM server error");
-            }
-
-            data = await response.json();
-
-            if (data.elements) break;
-
-        } catch (error) {
-            console.warn(error);
-        }
-    }
-
-    if (!data || !data.elements) {
-        throw new Error("Road data unavailable");
-    }
-
-    const roadGroups = {
-
-        major: {
-            color: 0x24282d,
-            segments: []
-        },
-
-        secondary: {
-            color: 0x30363b,
-            segments: []
-        },
-
-        local: {
-            color: 0x3b4146,
-            segments: []
-        }
-
-    };
-
-    const namedRoads = new Map();
-
-    let totalSegments = 0;
-
-    for (const way of data.elements) {
-
-        if (!way.geometry || way.geometry.length < 2) {
-            continue;
-        }
-
-        const highway = way.tags.highway;
-
-        let width = 7;
-        let group = "local";
-
-        if (
-            highway === "motorway" ||
-            highway === "trunk" ||
-            highway === "primary"
-        ) {
-            width = 15;
-            group = "major";
-        }
-
-        else if (
-            highway === "secondary"
-        ) {
-            width = 12;
-            group = "secondary";
-        }
-
-        else if (
-            highway === "tertiary"
-        ) {
-            width = 9;
-            group = "secondary";
-        }
-
-        else if (highway === "service") {
-            width = 5;
-        }
-
-        const points = way.geometry.map(point =>
-            geoToWorld(point.lat, point.lon)
-        );
-
-        for (
-            let i = 0;
-            i < points.length - 1;
-            i++
-        ) {
-
-            const a = points[i];
-            const b = points[i + 1];
-
-            const dx = b.x - a.x;
-            const dz = b.z - a.z;
-
-            const length = Math.hypot(dx, dz);
-
-            if (length < 1.5) continue;
-
-            roadGroups[group].segments.push({
-
-                x: (a.x + b.x) / 2,
-                z: (a.z + b.z) / 2,
-
-                length: length,
-                angle: Math.atan2(dx, dz),
-                width: width
-
-            });
-
-            totalSegments++;
-        }
-
-        const name =
-            way.tags.name ||
-            way.tags.ref;
-
-        if (
-            name &&
-            /(Bhigwan|Phaltan|Nira|Daund|Patas|Jejuri|Morgaon|Bypass|Kacheri)/i.test(name)
-        ) {
-
-            const middle =
-            points[Math.floor(points.length / 2)];
-
-            if (!namedRoads.has(name)) {
-                namedRoads.set(name, middle);
-            }
-        }
-    }
-
-    // Create road meshes
-    for (const key of Object.keys(roadGroups)) {
-
-        const group = roadGroups[key];
-
-        const segments = group.segments;
-
-        if (segments.length === 0) continue;
-
-        const mesh = new THREE.InstancedMesh(
-
-            new THREE.BoxGeometry(1, 0.16, 1),
-
-            material(group.color),
-
-            segments.length
-
-        );
-
-        const dummy = new THREE.Object3D();
-
-        segments.forEach((road, index) => {
-
-            dummy.position.set(
-                road.x,
-                0.04,
-                road.z
-            );
-
-            dummy.rotation.set(
-                0,
-                road.angle,
-                0
-            );
-
-            dummy.scale.set(
-                road.width,
-                1,
-                road.length + 1.5
-            );
-
-            dummy.updateMatrix();
-
-            mesh.setMatrixAt(
-                index,
-                dummy.matrix
-            );
-
-        });
-
-        mesh.instanceMatrix.needsUpdate = true;
-
-        scene.add(mesh);
-    }
-
-    // Display available road names
-    for (const [name, position] of namedRoads) {
-
-        addRoadLabel(
-            name,
-            position.x,
-            position.z
-        );
-
-    }
-
-    roadStatus.textContent =
-    "Real OSM roads loaded: " +
-    totalSegments +
-    " sections";
-
-}
-
-loadBaramatiRoads().catch(error => {
-
-    console.error(error);
-
-    roadStatus.textContent =
-    "Road data failed. Check internet and refresh.";
-
+// ===================================
+// MATERIALS AND HELPERS
+// ===================================
+
+const mat=color=>new THREE.MeshStandardMaterial({
+ color,roughness:0.85
 });
 
-// ======================================
-// BUILDINGS
-// ======================================
-
-const buildingColors = [
-    0xe0c9a6,
-    0xd4d8dc,
-    0xc9b8a1,
-    0xe6d8bd,
-    0xb9cbd1,
-    0xd9c3b0
-];
-
-function createBuilding(x, z, w, d, h, color) {
-
-    const building = new THREE.Group();
-
-    building.position.set(x, 0, z);
-
-    scene.add(building);
-
-    const wall = material(color);
-    const trim = material(0xf0e8d9);
-
-    const glass = material(0x548da8);
-
-    createBox(
-        w, h, d,
-        wall,
-        0, h / 2, 0,
-        building
-    );
-
-    createBox(
-        w + 0.3, 0.35, d + 0.3,
-        trim,
-        0, 0.18, 0,
-        building
-    );
-
-    const columns = Math.max(
-        2,
-        Math.floor(w / 2.8)
-    );
-
-    const rows = Math.max(
-        1,
-        Math.floor(h / 3.2)
-    );
-
-    for (let r = 0; r < rows; r++) {
-
-        for (let c = 0; c < columns; c++) {
-
-            const wx =
-            -w / 2 + 1.2 +
-            c * (w - 2.4) / (columns - 1);
-
-            const wy = 1.8 + r * 3.1;
-
-            if (wy < h - 1) {
-
-                createBox(
-                    1.25, 1.65, 0.08,
-                    glass,
-                    wx, wy, d / 2 + 0.06,
-                    building
-                );
-
-            }
-        }
-    }
-
-    createBox(
-        w + 0.3,
-        0.7,
-        d + 0.3,
-        trim,
-        0,
-        h + 0.25,
-        0,
-        building
-    );
-
+function box(w,h,d,material,x,y,z,parent=scene){
+ const m=new THREE.Mesh(
+  new THREE.BoxGeometry(w,h,d),material
+ );
+ m.position.set(x,y,z);
+ m.castShadow=true;
+ m.receiveShadow=true;
+ parent.add(m);
+ return m;
 }
 
-for (let x = -180; x <= 180; x += 38) {
+function makeGround(){
+ box(16000,1,16000,mat(0x67934c),0,-0.7,0);
+}
+makeGround();
 
-    for (let z = -180; z <= 180; z += 38) {
+// ===================================
+// BAR​​AMATI MAP SETTINGS
+// ===================================
 
-        if (
-            Math.abs(x) < 32 ||
-            Math.abs(z) < 32
-        ) continue;
+const CENTER={lat:18.151,lon:74.580};
 
-        createBuilding(
+const BBOX={
+ south:18.095,
+ west:74.515,
+ north:18.207,
+ east:74.645
+};
 
-            x + (Math.random() - 0.5) * 5,
-
-            z + (Math.random() - 0.5) * 5,
-
-            18 + Math.random() * 10,
-
-            18 + Math.random() * 9,
-
-            9 + Math.random() * 27,
-
-            buildingColors[
-                Math.floor(
-                    Math.random() * buildingColors.length
-                )
-            ]
-
-        );
-
-    }
+function geoToWorld(lat,lon){
+ return {
+  x:(lon-CENTER.lon)*111320*
+    Math.cos(CENTER.lat*Math.PI/180),
+  z:-(lat-CENTER.lat)*111320
+ };
 }
 
-// ======================================
-// LANDMARKS
-// ======================================
+const roads=[];
+const roadPaths=[];
+const buildingPolygons=[];
+const roadNodes=[];
 
-function landmark(name, x, z, color) {
+let cityLoaded=false;
 
-    const group = new THREE.Group();
+const roadStatus=document.getElementById("roadStatus");
 
-    group.position.set(x, 0, z);
+// ===================================
+// ROAD WIDTHS
+// ===================================
 
-    scene.add(group);
+function getRoadWidth(tags){
+ const type=tags.highway;
 
-    createBox(
-        24, 1, 18,
-        material(0x555555),
-        0, 0.5, 0,
-        group
-    );
+ if(type==="motorway")return 18;
+ if(type==="trunk")return 16;
+ if(type==="primary")return 15;
+ if(type==="secondary")return 12;
+ if(type==="tertiary")return 9;
+ if(type==="residential")return 7;
+ if(type==="unclassified")return 7;
+ if(type==="living_street")return 6;
+ if(type==="service")return 5;
 
-    createBox(
-        18, 10, 13,
-        material(color),
-        0, 6, 0,
-        group
-    );
-
-    createBox(
-        19, 0.6, 14,
-        material(0xf1d27a),
-        0, 11, 0,
-        group
-    );
-
-    const canvas = document.createElement("canvas");
-
-    canvas.width = 512;
-    canvas.height = 128;
-
-    const ctx = canvas.getContext("2d");
-
-    ctx.fillStyle = "white";
-    ctx.font = "bold 42px Arial";
-    ctx.textAlign = "center";
-
-    ctx.fillText(name, 256, 80);
-
-    const label = new THREE.Mesh(
-        new THREE.PlaneGeometry(15, 3.7),
-        new THREE.MeshBasicMaterial({
-            map: new THREE.CanvasTexture(canvas),
-            transparent: true
-        })
-    );
-
-    label.position.set(0, 8, 6.8);
-
-    group.add(label);
+ return 6;
 }
 
-landmark("SUBHADRA MALL", -75, -75, 0xb5c6d5);
-landmark("CITY INN", -75, 75, 0xd6b18c);
-landmark("RAILWAY STATION", 75, -75, 0xc9c9c9);
-landmark("NAKSHATRA GARDEN", 75, 75, 0x7cb36b);
-landmark("VIDYA PRATISHTHAN", 160, 0, 0xe0d2b0);
+// ===================================
+// ROAD GEOMETRY
+// ===================================
 
-// ======================================
-// TREES
-// ======================================
+function addRoadSegment(a,b,width,type){
+ const dx=b.x-a.x;
+ const dz=b.z-a.z;
+ const length=Math.hypot(dx,dz);
 
-function createTree(x, z) {
+ if(length<1.5)return;
 
-    const group = new THREE.Group();
+ const angle=Math.atan2(dx,dz);
 
-    group.position.set(x, 0, z);
-
-    scene.add(group);
-
-    const trunk = new THREE.Mesh(
-        new THREE.CylinderGeometry(
-            0.35, 0.5, 3, 8
-        ),
-        material(0x76502e)
-    );
-
-    trunk.position.y = 1.5;
-
-    group.add(trunk);
-
-    const leaves = new THREE.Mesh(
-        new THREE.SphereGeometry(
-            2.2, 10, 8
-        ),
-        material(0x267b39)
-    );
-
-    leaves.position.y = 4;
-
-    group.add(leaves);
+ roads.push({
+  a,b,width,type,
+  x:(a.x+b.x)/2,
+  z:(a.z+b.z)/2,
+  length,angle
+ });
 }
 
-for (let i = 0; i < 100; i++) {
+function buildRoadMeshes(){
+ const colors={
+  major:0x25292d,
+  secondary:0x30363b,
+  local:0x3b4146
+ };
 
-    const x = (Math.random() - 0.5) * 420;
-    const z = (Math.random() - 0.5) * 420;
+ for(const type of ["major","secondary","local"]){
+  const items=roads.filter(r=>r.type===type);
+  if(!items.length)continue;
 
-    createTree(x, z);
+  const mesh=new THREE.InstancedMesh(
+   new THREE.BoxGeometry(1,0.18,1),
+   mat(colors[type]),
+   items.length
+  );
+
+  const dummy=new THREE.Object3D();
+
+  items.forEach((r,i)=>{
+   dummy.position.set(r.x,0.02,r.z);
+   dummy.rotation.set(0,r.angle,0);
+   dummy.scale.set(r.width,1,r.length+1);
+   dummy.updateMatrix();
+   mesh.setMatrixAt(i,dummy.matrix);
+  });
+
+  mesh.instanceMatrix.needsUpdate=true;
+  mesh.receiveShadow=true;
+  scene.add(mesh);
+ }
+
+ // Road junction patches
+ const junctions=new Map();
+
+ for(const r of roads){
+  for(const p of [r.a,r.b]){
+   const key=p.x.toFixed(1)+":"+p.z.toFixed(1);
+   junctions.set(key,p);
+  }
+ }
+
+ const circleMat=mat(0x30363b);
+
+ for(const p of junctions.values()){
+  const circle=new THREE.Mesh(
+   new THREE.CircleGeometry(5.5,12),
+   circleMat
+  );
+  circle.rotation.x=-Math.PI/2;
+  circle.position.set(p.x,0.04,p.z);
+  scene.add(circle);
+ }
 }
 
-// ======================================
+// ===================================
+// BUILDING FOOTPRINTS
+// ===================================
+
+function pointInPolygon(point,poly){
+ let inside=false;
+
+ for(let i=0,j=poly.length-1;i<poly.length;j=i++){
+  const a=poly[i],b=poly[j];
+
+  const crosses=
+   ((a.z>point.z)!==(b.z>point.z)) &&
+   (point.x<(b.x-a.x)*(point.z-a.z)/
+   ((b.z-a.z)||0.000001)+a.x);
+
+  if(crosses)inside=!inside;
+ }
+
+ return inside;
+}
+
+function distanceToSegment(p,a,b){
+ const dx=b.x-a.x;
+ const dz=b.z-a.z;
+ const len2=dx*dx+dz*dz;
+
+ let t=len2===0?0:
+  ((p.x-a.x)*dx+(p.z-a.z)*dz)/len2;
+
+ t=Math.max(0,Math.min(1,t));
+
+ const x=a.x+t*dx;
+ const z=a.z+t*dz;
+
+ return Math.hypot(p.x-x,p.z-z);
+}
+
+function polygonNearRoad(poly){
+ for(const p of poly){
+  for(const r of roads){
+   if(distanceToSegment(p,r.a,r.b)<r.width/2+3){
+    return true;
+   }
+  }
+ }
+ return false;
+}
+
+function createOSMBuilding(poly,tags){
+ if(poly.length<4)return;
+
+ const center={x:0,z:0};
+
+ for(const p of poly){
+  center.x+=p.x;
+  center.z+=p.z;
+ }
+ center.x/=poly.length;
+ center.z/=poly.length;
+
+ const shape=new THREE.Shape();
+ shape.moveTo(poly[0].x-center.x,-(poly[0].z-center.z));
+
+ for(let i=1;i<poly.length;i++){
+  shape.lineTo(
+   poly[i].x-center.x,
+   -(poly[i].z-center.z)
+  );
+ }
+ shape.closePath();
+
+ const height=
+  Number(tags.height) ||
+  (Number(tags["building:levels"])||2)*3.2;
+
+ const geometry=new THREE.ExtrudeGeometry(shape,{
+  depth:height,
+  bevelEnabled:false
+ });
+
+ const building=new THREE.Mesh(
+  geometry,
+  mat(0xc9b9a5)
+ );
+
+ building.rotation.x=-Math.PI/2;
+ building.position.set(center.x,0,center.z);
+ building.castShadow=true;
+ building.receiveShadow=true;
+ scene.add(building);
+
+ buildingPolygons.push(poly);
+}
+
+// ===================================
+// ROAD AND BUILDING DATA
+// ===================================
+
+async function loadCity(){
+ const query=`
+ [out:json][timeout:60];
+ (
+  way["highway"~"motorway|trunk|primary|secondary|tertiary|unclassified|residential|service|living_street"]
+  (${BBOX.south},${BBOX.west},${BBOX.north},${BBOX.east});
+
+  way["building"]
+  (${BBOX.south},${BBOX.west},${BBOX.north},${BBOX.east});
+ );
+ out tags geom;
+ `;
+
+ const servers=[
+  "https://overpass-api.de/api/interpreter?data=",
+  "https://overpass.kumi.systems/api/interpreter?data="
+ ];
+
+ let data=null;
+
+ for(const server of servers){
+  try{
+   const response=await fetch(
+    server+encodeURIComponent(query)
+   );
+   if(!response.ok)throw new Error("Server unavailable");
+   data=await response.json();
+   if(data.elements)break;
+  }catch(e){
+   console.warn(e);
+  }
+ }
+
+ if(!data?.elements)throw new Error("Map data unavailable");
+
+ const ways=data.elements.filter(e=>
+  e.type==="way"&&e.geometry
+ );
+
+ // Roads first
+ for(const way of ways){
+  if(!way.tags?.highway)continue;
+
+  const tags=way.tags;
+  const width=getRoadWidth(tags);
+
+  let type="local";
+
+  if(["motorway","trunk","primary"].includes(tags.highway)){
+   type="major";
+  }else if(["secondary","tertiary"].includes(tags.highway)){
+   type="secondary";
+  }
+
+  const points=way.geometry.map(p=>
+   geoToWorld(p.lat,p.lon)
+  );
+
+  for(let i=0;i<points.length-1;i++){
+   addRoadSegment(points[i],points[i+1],width,type);
+  }
+
+  if(
+   points.length>2 &&
+   ["primary","secondary","tertiary","residential"].includes(tags.highway)
+  ){
+   roadPaths.push({
+    points,
+    width,
+    name:tags.name||tags.ref||"City Road"
+   });
+  }
+ }
+
+ buildRoadMeshes();
+
+ // Buildings after roads
+ for(const way of ways){
+  if(!way.tags?.building)continue;
+
+  const poly=way.geometry.map(p=>
+   geoToWorld(p.lat,p.lon)
+  );
+
+  if(poly.length<4)continue;
+
+  // Do not create buildings overlapping mapped roads
+  if(polygonNearRoad(poly))continue;
+
+  createOSMBuilding(poly,way.tags);
+ }
+
+ roadStatus.textContent=
+  "Roads: "+roads.length+
+  " | Buildings: "+buildingPolygons.length;
+
+ cityLoaded=true;
+}
+
+// ===================================
 // PLAYER CAR
-// Original car model loading retained
-// ======================================
+// ===================================
 
-const car = new THREE.Group();
-
+const car=new THREE.Group();
 scene.add(car);
 
-car.position.set(0, 0, 0);
+const carBody=mat(0xc90018);
+const carGlass=mat(0x173c50);
+const wheelMat=mat(0x111111);
 
-function createBackupCar() {
+function createBackupCar(){
+ box(2.1,0.7,4.4,carBody,0,0.9,0,car);
+ box(1.7,0.8,2.2,carGlass,0,1.55,-0.2,car);
 
-    const red = new THREE.MeshStandardMaterial({
-        color: 0xc90018,
-        metalness: 0.65,
-        roughness: 0.25
-    });
-
-    const glass = material(0x183b52);
-    const black = material(0x111111);
-    const silver = material(0xaaaaaa);
-
-    createBox(
-        2.2, 0.65, 4.5,
-        red,
-        0, 0.9, 0,
-        car
-    );
-
-    createBox(
-        1.8, 0.8, 2.3,
-        glass,
-        0, 1.55, -0.25,
-        car
-    );
-
-    for (const x of [-1.12, 1.12]) {
-
-        for (const z of [-1.4, 1.4]) {
-
-            const wheel = new THREE.Mesh(
-                new THREE.CylinderGeometry(
-                    0.43, 0.43, 0.25, 24
-                ),
-                black
-            );
-
-            wheel.rotation.z = Math.PI / 2;
-
-            wheel.position.set(x, 0.55, z);
-
-            car.add(wheel);
-
-            const hub = new THREE.Mesh(
-                new THREE.CylinderGeometry(
-                    0.2, 0.2, 0.27, 16
-                ),
-                silver
-            );
-
-            hub.rotation.z = Math.PI / 2;
-
-            hub.position.copy(wheel.position);
-
-            car.add(hub);
-        }
-    }
+ for(const x of [-1.1,1.1]){
+  for(const z of [-1.35,1.35]){
+   const wheel=new THREE.Mesh(
+    new THREE.CylinderGeometry(0.42,0.42,0.25,20),
+    wheelMat
+   );
+   wheel.rotation.z=Math.PI/2;
+   wheel.position.set(x,0.48,z);
+   car.add(wheel);
+  }
+ }
 }
 
-const loader = new GLTFLoader();
+const loader=new GLTFLoader();
+
+let modelLoaded=false;
 
 loader.load(
+ "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/CarConcept/glTF-Binary/CarConcept.glb",
+ gltf=>{
+  const model=gltf.scene;
+  const bounds=new THREE.Box3().setFromObject(model);
+  const size=new THREE.Vector3();
+  const center=new THREE.Vector3();
+  bounds.getSize(size);
+  bounds.getCenter(center);
 
-    "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/CarConcept/glTF-Binary/CarConcept.glb",
+  const scale=4.5/Math.max(size.x,size.z);
+  model.scale.setScalar(scale);
+  model.position.set(
+   -center.x*scale,
+   -bounds.min.y*scale,
+   -center.z*scale
+  );
 
-    function (gltf) {
+  model.traverse(o=>{
+   if(o.isMesh){
+    o.castShadow=true;
+    o.receiveShadow=true;
+   }
+  });
 
-        const model = gltf.scene;
-
-        const bounds = new THREE.Box3()
-        .setFromObject(model);
-
-        const size = new THREE.Vector3();
-
-        const center = new THREE.Vector3();
-
-        bounds.getSize(size);
-        bounds.getCenter(center);
-
-        const scale =
-        4.5 / Math.max(size.x, size.z);
-
-        model.scale.setScalar(scale);
-
-        model.position.set(
-            -center.x * scale,
-            -bounds.min.y * scale,
-            -center.z * scale
-        );
-
-        model.traverse(object => {
-
-            if (object.isMesh) {
-                object.castShadow = true;
-                object.receiveShadow = true;
-            }
-
-        });
-
-        car.add(model);
-
-        document.getElementById("status")
-        .textContent = "3D Sports Car Ready!";
-
-    },
-
-    undefined,
-
-    function (error) {
-
-        console.error(error);
-
-        createBackupCar();
-
-        document.getElementById("status")
-        .textContent = "Backup Sports Car Ready!";
-
-    }
-
+  car.add(model);
+  modelLoaded=true;
+  document.getElementById("status").textContent="3D Car Ready";
+ },
+ undefined,
+ ()=>{
+  createBackupCar();
+  modelLoaded=true;
+  document.getElementById("status").textContent="Backup Car Ready";
+ }
 );
 
-// ======================================
-// TRAFFIC
-// ======================================
+// ===================================
+// ROAD DETECTION
+// ===================================
 
-const traffic = [];
+function nearestRoad(point){
+ let best=null;
+ let bestDistance=Infinity;
 
-for (let i = 0; i < 8; i++) {
+ for(const r of roads){
+  const d=distanceToSegment(point,r.a,r.b);
 
-    const vehicle = new THREE.Group();
+  if(d<bestDistance){
+   bestDistance=d;
+   best=r;
+  }
+ }
 
-    createBox(
-        2.5, 1, 4,
-        material(0xeeeeee),
-        0, 1, 0,
-        vehicle
-    );
-
-    createBox(
-        1.9, 0.8, 2,
-        material(0x263e50),
-        0, 1.8, 0,
-        vehicle
-    );
-
-    vehicle.position.set(
-        -250 + i * 60,
-        0,
-        45
-    );
-
-    scene.add(vehicle);
-
-    traffic.push(vehicle);
+ return best?{road:best,distance:bestDistance}:null;
 }
 
-// ======================================
+function isOnRoad(x,z,angle){
+ const corners=[
+  [0,0],
+  [-1.05,-2],
+  [1.05,-2],
+  [-1.05,2],
+  [1.05,2]
+ ];
+
+ for(const [cx,cz] of corners){
+  const rx=cx*Math.cos(angle)+cz*Math.sin(angle);
+  const rz=-cx*Math.sin(angle)+cz*Math.cos(angle);
+
+  const p={x:x+rx,z:z+rz};
+  const near=nearestRoad(p);
+
+  if(!near)return false;
+
+  if(near.distance>near.road.width/2-0.2){
+   return false;
+  }
+ }
+
+ return true;
+}
+
+function hitsBuilding(x,z,angle){
+ const corners=[
+  [0,0],
+  [-1.05,-2],
+  [1.05,-2],
+  [-1.05,2],
+  [1.05,2]
+ ];
+
+ for(const [cx,cz] of corners){
+  const rx=cx*Math.cos(angle)+cz*Math.sin(angle);
+  const rz=-cx*Math.sin(angle)+cz*Math.cos(angle);
+
+  const p={x:x+rx,z:z+rz};
+
+  for(const poly of buildingPolygons){
+   if(pointInPolygon(p,poly))return true;
+  }
+ }
+
+ return false;
+}
+
+function canMove(x,z,angle){
+ return isOnRoad(x,z,angle)&&
+        !hitsBuilding(x,z,angle);
+}
+
+// ===================================
+// FIND SAFE STARTING ROAD
+// ===================================
+
+function placeCarOnRoad(){
+ if(!roads.length)return;
+
+ let best=null;
+ let distance=Infinity;
+
+ for(const r of roads){
+  const d=Math.hypot(r.x,r.z);
+  if(d<distance){
+   distance=d;
+   best=r;
+  }
+ }
+
+ if(best){
+  car.position.set(best.x,0,best.z);
+  car.rotation.y=best.angle;
+ }
+}
+
+// ===================================
+// TRAFFIC CARS
+// ===================================
+
+const traffic=[];
+
+function makeTrafficCar(color){
+ const v=new THREE.Group();
+
+ box(2,0.8,4,mat(color),0,0.9,0,v);
+ box(1.5,0.65,2,carGlass,0,1.55,0,v);
+
+ scene.add(v);
+ return v;
+}
+
+function createTraffic(){
+ const usable=roadPaths.filter(p=>
+  p.points.length>3 &&
+  p.points.reduce((sum,p,i,a)=>
+   i?sum+Math.hypot(p.x-a[i-1].x,p.z-a[i-1].z):sum,0
+  )>180
+ );
+
+ for(let i=0;i<Math.min(12,usable.length);i++){
+  const path=usable[i];
+  const vehicle=makeTrafficCar(
+   [0xffffff,0x2478d0,0xe0b52c,0xeeeeee][i%4]
+  );
+
+  traffic.push({
+   vehicle,
+   points:path.points,
+   segment:Math.min(i%Math.max(1,path.points.length-1),path.points.length-2),
+   progress:0,
+   speed:7+(i%4)*1.5
+  });
+ }
+}
+
+function updateTraffic(dt){
+ for(const t of traffic){
+  const a=t.points[t.segment];
+  const b=t.points[t.segment+1];
+
+  if(!a||!b)continue;
+
+  const length=Math.hypot(b.x-a.x,b.z-a.z);
+  t.progress+=t.speed*dt;
+
+  while(t.progress>=length){
+   t.progress-=length;
+   t.segment++;
+
+   if(t.segment>=t.points.length-1){
+    t.segment=0;
+   }
+  }
+
+  const p=t.points[t.segment];
+  const q=t.points[t.segment+1];
+
+  const dx=q.x-p.x;
+  const dz=q.z-p.z;
+  const len=Math.hypot(dx,dz)||1;
+  const f=t.progress/len;
+
+  // Keep vehicle slightly to one side of road centre
+  const side=2.0;
+
+  const nx=dz/len;
+  const nz=-dx/len;
+
+  t.vehicle.position.set(
+   p.x+dx*f+nx*side,
+   0,
+   p.z+dz*f+nz*side
+  );
+
+  t.vehicle.rotation.y=Math.atan2(dx,dz);
+ }
+}
+
+// ===================================
 // CONTROLS
-// ======================================
+// ===================================
 
-const keys = {};
+const keys={};
 
-addEventListener("keydown", event => {
-    keys[event.key.toLowerCase()] = true;
+addEventListener("keydown",e=>{
+ keys[e.key.toLowerCase()]=true;
 });
 
-addEventListener("keyup", event => {
-    keys[event.key.toLowerCase()] = false;
+addEventListener("keyup",e=>{
+ keys[e.key.toLowerCase()]=false;
 });
 
-let speed = 0;
-let cameraMode = 0;
-let night = false;
+let speed=0;
+let cameraMode=0;
+let night=false;
 
-document.getElementById("cameraBtn").onclick = () => {
-    cameraMode = (cameraMode + 1) % 3;
+document.getElementById("cameraBtn").onclick=()=>{
+ cameraMode=(cameraMode+1)%3;
 };
 
-document.getElementById("resetBtn").onclick = () => {
-
-    car.position.set(0, 0, 0);
-    car.rotation.y = 0;
-    speed = 0;
-
+document.getElementById("resetBtn").onclick=()=>{
+ speed=0;
+ placeCarOnRoad();
 };
 
-document.getElementById("nightBtn").onclick = () => {
-
-    night = !night;
-
-    scene.background.set(
-        night ? 0x07152b : 0x87ceeb
-    );
-
-    scene.fog.color.set(
-        night ? 0x07152b : 0x87ceeb
-    );
-
-    sun.intensity = night ? 0.25 : 3;
-
+document.getElementById("nightBtn").onclick=()=>{
+ night=!night;
+ scene.background.set(night?0x07152b:0x87ceeb);
+ scene.fog.color.set(night?0x07152b:0x87ceeb);
+ sun.intensity=night?0.25:2.5;
 };
 
-// ======================================
+// ===================================
+// CITY LOADING
+// ===================================
+
+loadCity().then(()=>{
+ placeCarOnRoad();
+ createTraffic();
+ document.getElementById("status").textContent="Baramati Map Ready";
+}).catch(error=>{
+ console.error(error);
+ roadStatus.textContent="Map loading failed. Refresh and retry.";
+ document.getElementById("status").textContent="Map data unavailable";
+});
+
+// ===================================
 // GAME LOOP
-// ======================================
+// ===================================
 
-const clock = new THREE.Clock();
+const clock=new THREE.Clock();
 
-function animate() {
+function animate(){
+ requestAnimationFrame(animate);
 
-    requestAnimationFrame(animate);
+ const dt=Math.min(clock.getDelta(),0.04);
 
-    const dt = Math.min(
-        clock.getDelta(),
-        0.05
-    );
+ if(keys.w||keys.arrowup)speed+=18*dt;
+ else if(keys.s||keys.arrowdown)speed-=28*dt;
+ else speed*=0.97;
 
-    if (keys.w || keys.arrowup) {
-        speed += 22 * dt;
-    }
+ speed=THREE.MathUtils.clamp(speed,-10,35);
 
-    else if (keys.s || keys.arrowdown) {
-        speed -= 30 * dt;
-    }
+ let nextAngle=car.rotation.y;
 
-    else {
-        speed *= 0.985;
-    }
+ if(keys.a||keys.arrowleft){
+  nextAngle+=1.5*dt*(speed>=0?1:-1);
+ }
 
-    speed = THREE.MathUtils.clamp(
-        speed,
-        -12,
-        45
-    );
+ if(keys.d||keys.arrowright){
+  nextAngle-=1.5*dt*(speed>=0?1:-1);
+ }
 
-    if (keys.a || keys.arrowleft) {
-        car.rotation.y +=
-        1.7 * dt * (speed >= 0 ? 1 : -1);
-    }
+ const moveX=Math.sin(nextAngle)*speed*dt;
+ const moveZ=Math.cos(nextAngle)*speed*dt;
 
-    if (keys.d || keys.arrowright) {
-        car.rotation.y -=
-        1.7 * dt * (speed >= 0 ? 1 : -1);
-    }
+ const nextX=car.position.x+moveX;
+ const nextZ=car.position.z+moveZ;
 
-    car.position.x +=
-    Math.sin(car.rotation.y) * speed * dt;
+ if(cityLoaded&&canMove(nextX,nextZ,nextAngle)){
+  car.position.x=nextX;
+  car.position.z=nextZ;
+  car.rotation.y=nextAngle;
+ }else{
+  speed=0;
+ }
 
-    car.position.z +=
-    Math.cos(car.rotation.y) * speed * dt;
+ updateTraffic(dt);
 
-    traffic.forEach((vehicle, i) => {
+ if(cameraMode===0){
+  const behind=new THREE.Vector3(
+   -Math.sin(car.rotation.y)*12,
+   7,
+   -Math.cos(car.rotation.y)*12
+  );
 
-        vehicle.position.x +=
-        dt * (12 + (i % 3) * 3);
+  camera.position.lerp(new THREE.Vector3(
+   car.position.x+behind.x,
+   7,
+   car.position.z+behind.z
+  ),0.09);
 
-        if (vehicle.position.x > 450) {
-            vehicle.position.x = -450;
-        }
+  camera.lookAt(car.position.x,1,car.position.z);
+ }
+ else if(cameraMode===1){
+  camera.position.lerp(new THREE.Vector3(
+   car.position.x,
+   35,
+   car.position.z+1
+  ),0.09);
+  camera.lookAt(car.position);
+ }
+ else{
+  camera.position.lerp(new THREE.Vector3(
+   car.position.x+Math.sin(car.rotation.y)*9,
+   3,
+   car.position.z+Math.cos(car.rotation.y)*9
+  ),0.09);
+  camera.lookAt(car.position);
+ }
 
-    });
+ document.getElementById("speed").textContent=
+  "Speed: "+Math.round(Math.abs(speed)*3.6)+" km/h";
 
-    if (cameraMode === 0) {
-
-        const behind = new THREE.Vector3(
-            -Math.sin(car.rotation.y) * 12,
-            7,
-            -Math.cos(car.rotation.y) * 12
-        );
-
-        camera.position.lerp(
-            new THREE.Vector3(
-                car.position.x + behind.x,
-                7,
-                car.position.z + behind.z
-            ),
-            0.08
-        );
-
-        camera.lookAt(
-            car.position.x,
-            car.position.y + 1,
-            car.position.z
-        );
-
-    }
-
-    else if (cameraMode === 1) {
-
-        camera.position.lerp(
-            new THREE.Vector3(
-                car.position.x,
-                car.position.y + 28,
-                car.position.z + 1
-            ),
-            0.08
-        );
-
-        camera.lookAt(car.position);
-
-    }
-
-    else {
-
-        camera.position.lerp(
-            new THREE.Vector3(
-                car.position.x +
-                Math.sin(car.rotation.y) * 8,
-
-                car.position.y + 3,
-
-                car.position.z +
-                Math.cos(car.rotation.y) * 8
-            ),
-            0.08
-        );
-
-        camera.lookAt(car.position);
-
-    }
-
-    document.getElementById("speed")
-    .textContent =
-    "Speed: " +
-    Math.round(Math.abs(speed) * 3.6) +
-    " km/h";
-
-    renderer.render(scene, camera);
-
+ renderer.render(scene,camera);
 }
 
 animate();
 
-// ======================================
+// ===================================
 // RESIZE
-// ======================================
+// ===================================
 
-addEventListener("resize", () => {
-
-    camera.aspect =
-    innerWidth / innerHeight;
-
-    camera.updateProjectionMatrix();
-
-    renderer.setSize(
-        innerWidth,
-        innerHeight
-    );
-
+addEventListener("resize",()=>{
+ camera.aspect=innerWidth/innerHeight;
+ camera.updateProjectionMatrix();
+ renderer.setSize(innerWidth,innerHeight);
 });
-
 </script>
 </body>
 </html>
