@@ -1,3 +1,4 @@
+
 const BARAMATI_MAP = {
   south: 18.110,
   west: 74.530,
@@ -7,102 +8,51 @@ const BARAMATI_MAP = {
   centerLon: 74.5850
 };
 
-const OVERPASS_SERVERS = [
+const SERVERS = [
   "https://overpass-api.de/api/interpreter",
   "https://overpass.kumi.systems/api/interpreter"
 ];
 
-export function createCityMap(THREE, scene, onStatus = () => {}) {
-  const obstacles = [];
-  const roadMeshes = [];
-  const buildingMeshes = [];
-  const landmarkLabels = [];
-  let mapReady = false;
+export function createRoadMap(THREE, scene, onStatus = () => {}) {
+  const latScale = 111320;
+  const lonScale =
+    111320 * Math.cos(BARAMATI_MAP.centerLat * Math.PI / 180);
 
-  const lat0 = BARAMATI_MAP.centerLat * Math.PI / 180;
-  const metersPerLat = 111320;
-  const metersPerLon = 111320 * Math.cos(lat0);
+  const roadMaterial = new THREE.MeshStandardMaterial({
+    color: 0x303238,
+    roughness: 0.95,
+    side: THREE.DoubleSide
+  });
+
+  const groundMaterial = new THREE.MeshStandardMaterial({
+    color: 0x819b68,
+    roughness: 1
+  });
+
+  const width =
+    (BARAMATI_MAP.east - BARAMATI_MAP.west) * lonScale;
+  const depth =
+    (BARAMATI_MAP.north - BARAMATI_MAP.south) * latScale;
+
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(width + 300, depth + 300),
+    groundMaterial
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -0.2;
+  scene.add(ground);
 
   function toWorld(lat, lon) {
     return {
-      x: (lon - BARAMATI_MAP.centerLon) * metersPerLon,
-      z: -(lat - BARAMATI_MAP.centerLat) * metersPerLat
+      x: (lon - BARAMATI_MAP.centerLon) * lonScale,
+      z: -(lat - BARAMATI_MAP.centerLat) * latScale
     };
   }
 
-  const materials = {
-    ground: new THREE.MeshStandardMaterial({ color: 0x78945e, roughness: 1 }),
-    road: new THREE.MeshStandardMaterial({ color: 0x292c30, roughness: 0.96 }),
-    water: new THREE.MeshStandardMaterial({ color: 0x438eae, roughness: 0.25 }),
-    roof: new THREE.MeshStandardMaterial({ color: 0x8a5540, roughness: 0.9 })
-  };
-
-  function seededColor(id) {
-    const colors = [
-      0xd8c8ae, 0xe1d9c9, 0xc9d1cf, 0xd7bca0,
-      0xbcc9c9, 0xe6dfd1, 0xc7b7a5, 0xd8d2bd
-    ];
-    return colors[Math.abs(Number(id) || 0) % colors.length];
-  }
-
-  function addLabel(text, x, z, height = 22) {
-    const canvas = document.createElement("canvas");
-    canvas.width = 1024;
-    canvas.height = 180;
-
-    const ctx = canvas.getContext("2d");
-    ctx.fillStyle = "rgba(15,25,32,0.88)";
-    ctx.fillRect(0, 0, 1024, 180);
-
-    ctx.strokeStyle = "#f3bd38";
-    ctx.lineWidth = 8;
-    ctx.strokeRect(5, 5, 1014, 170);
-
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "bold 58px Arial";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(text.slice(0, 28), 512, 90);
-
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-
-    const sprite = new THREE.Sprite(
-      new THREE.SpriteMaterial({
-        map: texture,
-        transparent: true,
-        depthTest: false
-      })
-    );
-
-    sprite.position.set(x, height, z);
-    sprite.scale.set(65, 11.5, 1);
-    scene.add(sprite);
-    landmarkLabels.push(sprite);
-  }
-
-  function addGround() {
-    const width =
-      (BARAMATI_MAP.east - BARAMATI_MAP.west) * metersPerLon;
-
-    const depth =
-      (BARAMATI_MAP.north - BARAMATI_MAP.south) * metersPerLat;
-
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(width + 500, depth + 500),
-      materials.ground
-    );
-
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.y = -0.35;
-    ground.receiveShadow = true;
-    scene.add(ground);
-  }
-
-  function highwayWidth(tags = {}) {
+  function roadWidth(type) {
     const widths = {
-      motorway: 19,
-      trunk: 17,
+      motorway: 20,
+      trunk: 18,
       primary: 15,
       secondary: 12,
       tertiary: 10,
@@ -111,20 +61,19 @@ export function createCityMap(THREE, scene, onStatus = () => {}) {
       service: 5,
       living_street: 5,
       track: 4,
+      pedestrian: 4,
       footway: 2,
-      path: 2,
-      pedestrian: 4
+      path: 2
     };
-
-    return widths[tags.highway] || 6;
+    return widths[type] || 6;
   }
 
-  function makeRoad(points, width) {
+  function drawRoad(points, roadSize) {
     if (points.length < 2) return;
 
     const vertices = [];
     const indices = [];
-    const half = width / 2;
+    const half = roadSize / 2;
 
     for (let i = 0; i < points.length; i++) {
       const p = points[i];
@@ -133,190 +82,51 @@ export function createCityMap(THREE, scene, onStatus = () => {}) {
 
       const dx = after.x - before.x;
       const dz = after.z - before.z;
-      const length = Math.hypot(dx, dz) || 1;
+      const len = Math.hypot(dx, dz) || 1;
 
-      const nx = -dz / length;
-      const nz = dx / length;
+      const nx = -dz / len;
+      const nz = dx / len;
 
       vertices.push(
-        p.x + nx * half, 0.04, p.z + nz * half,
-        p.x - nx * half, 0.04, p.z - nz * half
+        p.x + nx * half, 0.05, p.z + nz * half,
+        p.x - nx * half, 0.05, p.z - nz * half
       );
 
       if (i < points.length - 1) {
         const k = i * 2;
-        indices.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
+        indices.push(
+          k, k + 1, k + 2,
+          k + 1, k + 3, k + 2
+        );
       }
     }
 
     const geometry = new THREE.BufferGeometry();
-
     geometry.setAttribute(
       "position",
       new THREE.Float32BufferAttribute(vertices, 3)
     );
-
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
 
-    const mesh = new THREE.Mesh(geometry, materials.road);
+    const mesh = new THREE.Mesh(geometry, roadMaterial);
     mesh.receiveShadow = true;
     scene.add(mesh);
-    roadMeshes.push(mesh);
   }
 
-  function buildingHeight(tags = {}) {
-    if (tags.height) {
-      const value = parseFloat(tags.height);
-      if (Number.isFinite(value)) {
-        return THREE.MathUtils.clamp(value, 3, 90);
-      }
-    }
-
-    if (tags["building:levels"]) {
-      const floors = parseFloat(tags["building:levels"]);
-
-      if (Number.isFinite(floors)) {
-        return THREE.MathUtils.clamp(floors * 3.2, 3, 90);
-      }
-    }
-
-    const type = tags.building;
-
-    if (type === "industrial" || type === "warehouse") return 9;
-    if (type === "apartments" || type === "commercial") return 15;
-    if (type === "house" || type === "residential") return 7;
-
-    return 6;
-  }
-
-  function addBuilding(way) {
-    const coords = way.geometry;
-
-    if (!coords || coords.length < 4) return;
-
-    const points = coords.map(p => toWorld(p.lat, p.lon));
-    const first = points[0];
-    const last = points[points.length - 1];
-
-    if (Math.hypot(first.x - last.x, first.z - last.z) > 3) return;
-
-    const shape = new THREE.Shape();
-
-    shape.moveTo(points[0].x, -points[0].z);
-
-    for (let i = 1; i < points.length - 1; i++) {
-      shape.lineTo(points[i].x, -points[i].z);
-    }
-
-    shape.closePath();
-
-    const height = buildingHeight(way.tags || {});
-
-    const geometry = new THREE.ExtrudeGeometry(shape, {
-      depth: height,
-      bevelEnabled: false,
-      curveSegments: 1
-    });
-
-    geometry.rotateX(Math.PI / 2);
-
-    const material = new THREE.MeshStandardMaterial({
-      color: seededColor(way.id),
-      roughness: 0.88
-    });
-
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.y = 0.05;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-
-    scene.add(mesh);
-    buildingMeshes.push(mesh);
-
-    const xs = points.map(p => p.x);
-    const zs = points.map(p => p.z);
-
-    obstacles.push({
-      minX: Math.min(...xs),
-      maxX: Math.max(...xs),
-      minZ: Math.min(...zs),
-      maxZ: Math.max(...zs)
-    });
-  }
-
-  function addWater(way) {
-    if (!way.geometry || way.geometry.length < 2) return;
-
-    const points = way.geometry.map(p => toWorld(p.lat, p.lon));
-
-    const geometry = new THREE.BufferGeometry().setFromPoints(
-      points.map(p => new THREE.Vector3(p.x, -0.05, p.z))
-    );
-
-    const mesh = new THREE.Line(
-      geometry,
-      new THREE.LineBasicMaterial({ color: 0x3989b2 })
-    );
-
-    scene.add(mesh);
-  }
-
-  function addLandmark(element) {
-    const tags = element.tags || {};
-    const name = tags.name || tags["name:en"];
-
-    if (!name || !element.center) return;
-
-    const p = toWorld(element.center.lat, element.center.lon);
-    const lower = name.toLowerCase();
-
-    if (
-      lower.includes("vidya pratishthan") ||
-      lower.includes("baramati") ||
-      lower.includes("midc") ||
-      lower.includes("jalochi")
-    ) {
-      addLabel(name, p.x, p.z, 25);
-    }
-  }
-
-  function pointHitsBuilding(x, z, radius = 2.5) {
-    for (const o of obstacles) {
-      const dx = Math.max(o.minX - x, 0, x - o.maxX);
-      const dz = Math.max(o.minZ - z, 0, z - o.maxZ);
-
-      if (dx * dx + dz * dz < radius * radius) {
-        return true;
-      }
-    }
-
-    return false;
-  }
-
-  async function fetchOverpass() {
+  async function fetchRoadData() {
     const b = BARAMATI_MAP;
-
-    const bbox =
-      `${b.south},${b.west},${b.north},${b.east}`;
+    const bbox = `${b.south},${b.west},${b.north},${b.east}`;
 
     const query = `
       [out:json][timeout:90];
-      (
-        way["highway"](${bbox});
-        way["building"](${bbox});
-        way["waterway"](${bbox});
-        way["natural"="water"](${bbox});
-        node["name"](${bbox});
-        way["name"](${bbox});
-        relation["name"](${bbox});
-      );
-      out body center geom;
+      way["highway"](${bbox});
+      out body geom;
     `;
 
     let lastError;
 
-    for (const server of OVERPASS_SERVERS) {
+    for (const server of SERVERS) {
       try {
         const response = await fetch(server, {
           method: "POST",
@@ -328,91 +138,39 @@ export function createCityMap(THREE, scene, onStatus = () => {}) {
         });
 
         if (!response.ok) {
-          throw new Error("Map server error " + response.status);
+          throw new Error("Road server error: " + response.status);
         }
 
         return await response.json();
-
       } catch (error) {
         lastError = error;
       }
     }
 
-    throw lastError || new Error("Map data could not be loaded");
+    throw lastError || new Error("Road data unavailable");
   }
 
   async function load() {
-    addGround();
+    onStatus("Baramati की real roads लोड हो रही हैं...");
 
-    onStatus("OpenStreetMap से Baramati का डेटा लोड हो रहा है...");
+    const data = await fetchRoadData();
+    let count = 0;
 
-    const data = await fetchOverpass();
-    const elements = data.elements || [];
+    for (const way of data.elements || []) {
+      if (!way.geometry || !way.tags?.highway) continue;
 
-    let roads = 0;
-    let buildings = 0;
+      const points = way.geometry.map(p =>
+        toWorld(p.lat, p.lon)
+      );
 
-    for (const element of elements) {
-      const tags = element.tags || {};
-
-      if (
-        element.type === "way" &&
-        tags.highway &&
-        element.geometry
-      ) {
-        const points = element.geometry.map(
-          p => toWorld(p.lat, p.lon)
-        );
-
-        makeRoad(points, highwayWidth(tags));
-        roads++;
-      }
+      drawRoad(points, roadWidth(way.tags.highway));
+      count++;
     }
 
-    onStatus("3D buildings तैयार हो रही हैं...");
+    onStatus(`Road map loaded | Road sections: ${count}`);
 
-    for (const element of elements) {
-      const tags = element.tags || {};
-
-      if (
-        element.type === "way" &&
-        tags.building &&
-        element.geometry
-      ) {
-        addBuilding(element);
-        buildings++;
-      }
-    }
-
-    for (const element of elements) {
-      const tags = element.tags || {};
-
-      if (
-        element.type === "way" &&
-        (tags.waterway || tags.natural === "water")
-      ) {
-        addWater(element);
-      }
-
-      addLandmark(element);
-    }
-
-    mapReady = true;
-
-    onStatus(
-      `Map loaded | Roads: ${roads} | 3D Buildings: ${buildings}`
-    );
-
-    return { roads, buildings };
+    return { roads: count };
   }
 
-  return {
-    load,
-    obstacles,
-    pointHitsBuilding,
-
-    get ready() {
-      return mapReady;
-    }
-  };
+  return { load };
 }
