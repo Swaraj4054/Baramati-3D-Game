@@ -566,4 +566,3 @@ export function setupEditor(THREE, scene, camera, renderer) {
     saveMap
   };
 }
-```
