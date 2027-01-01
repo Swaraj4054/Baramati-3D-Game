@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import { createRoadMap } from "./buildings.js";
 import { setupEditor } from "./editor.js";
+import { setupPlayer } from "./player.js";
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x9bc8e2);
@@ -16,7 +17,7 @@ const camera = new THREE.PerspectiveCamera(
 camera.position.set(0, 8500, 6500);
 camera.lookAt(0, 0, 0);
 
-const renderer = new THREE.WebGLRenderer({antialias:true});
+const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -38,8 +39,11 @@ const roadMap = createRoadMap(THREE, scene, message => {
 async function start() {
   try {
     await roadMap.load();
+
     setupEditor(THREE, scene, camera, renderer);
-    status.textContent = "Baramati AI Editor ready!";
+    setupPlayer(scene, camera);
+
+    status.textContent = "Baramati 3D Editor and Player ready!";
   } catch (error) {
     console.error(error);
     status.textContent = "Loading failed: " + error.message;
