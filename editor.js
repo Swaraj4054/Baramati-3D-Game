@@ -342,8 +342,8 @@ export function setupEditor(THREE, scene, camera, renderer) {
     const widthInput = document.getElementById("roadWidth");
 
     const width = Math.max(
-      2,
-      Math.min(50, Number(widthInput?.value) || 12)
+      20,
+      Math.min(300, Number(widthInput?.value) || 100)
     );
 
     const curve = createRoadCurve(roadPoints);
