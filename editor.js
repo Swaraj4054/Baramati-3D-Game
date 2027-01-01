@@ -338,35 +338,36 @@ export function setupEditor(THREE, scene, camera, renderer) {
     return strip;
   }
 
-  // RAISED CENTRE DIVIDER
+  // RAISED CENTRE DIVIDER - FIXED
   function createCentreDivider(curve, width) {
     const dividerWidth = Math.min(5, width * 0.06);
     const dividerHeight = 10;
 
     const group = new THREE.Group();
 
-    // Concrete base
-    const base = new THREE.Mesh(
-      createRoadStrip(
-        curve,
-        0,
-        dividerWidth,
-        0,
-        1,
-        0xb9b9b9,
-        8
-      ),
-      new THREE.MeshStandardMaterial({
-        color: 0xb8b8b8,
-        roughness: 1,
-        side: THREE.DoubleSide
-      })
+    // Concrete divider base
+    // createRoadStrip already returns a THREE.Mesh.
+    const base = createRoadStrip(
+      curve,
+      0,
+      dividerWidth,
+      0,
+      1,
+      0xb8b8b8,
+      8
     );
+
+    base.material = new THREE.MeshStandardMaterial({
+      color: 0xb8b8b8,
+      roughness: 1,
+      metalness: 0,
+      side: THREE.DoubleSide
+    });
 
     base.userData.kind = "roadDivider";
     group.add(base);
 
-    // Top divider surface
+    // Divider top surface
     const top = createRoadStrip(
       curve,
       0,
@@ -379,7 +380,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
 
     group.add(top);
 
-    // Yellow reflective divider markings
+    // Yellow reflective markings
     const dashCount = Math.max(8, roadPoints.length * 8);
 
     for (let i = 0; i < dashCount; i++) {
@@ -536,9 +537,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
     const laneWidth = usableWidth / laneCount;
 
     // LANE SEPARATION MARKINGS
-    if (hasDivider) {
-      roadGroup.add(createCentreDivider(curve, width));
-    } else {
+    if (!hasDivider) {
       for (let i = 1; i < laneCount; i++) {
         const offset = -width / 2 + i * laneWidth;
 
@@ -561,6 +560,11 @@ export function setupEditor(THREE, scene, camera, renderer) {
           );
         }
       }
+    }
+
+    // CENTRE DIVIDER
+    if (hasDivider) {
+      roadGroup.add(createCentreDivider(curve, width));
     }
 
     // DIRECTIONAL LANE MARKINGS
@@ -1056,7 +1060,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
 
   const voiceButton = document.getElementById("voice");
 
-  if (SpeechRecognition) {
+  if (SpeechRecognition && voiceButton) {
     const recognition = new SpeechRecognition();
 
     recognition.lang = "hi-IN";
@@ -1078,7 +1082,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
       say("Voice recognition error. Try again.");
     };
 
-  } else {
+  } else if (voiceButton) {
     voiceButton.disabled = true;
     voiceButton.textContent = "Voice not supported in this browser";
   }
