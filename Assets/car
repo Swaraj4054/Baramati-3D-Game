@@ -1,11 +1,56 @@
-Car
-├── Body
-├── Interior
-├── FL_WheelCollider
-├── FR_WheelCollider
-├── RL_WheelCollider
-├── RR_WheelCollider
-├── FL_WheelMesh
-├── FR_WheelMesh
-├── RL_WheelMesh
-└── RR_WheelMesh
+
+function createCar(scene) {
+  const car = new THREE.Group();
+
+  // Main body
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(2.2, 0.65, 4.5),
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      metalness: 0.65,
+      roughness: 0.3
+    })
+  );
+  body.position.y = 0.9;
+  car.add(body);
+
+  // Upper cabin
+  const cabin = new THREE.Mesh(
+    new THREE.BoxGeometry(1.8, 0.8, 2.3),
+    new THREE.MeshStandardMaterial({
+      color: 0x222222,
+      metalness: 0.4,
+      roughness: 0.2
+    })
+  );
+  cabin.position.set(0, 1.6, -0.1);
+  car.add(cabin);
+
+  // Wheels
+  const wheelMaterial = new THREE.MeshStandardMaterial({
+    color: 0x111111,
+    roughness: 0.8
+  });
+
+  const wheelPositions = [
+    [-1.1, 0.45, 1.4],
+    [1.1, 0.45, 1.4],
+    [-1.1, 0.45, -1.4],
+    [1.1, 0.45, -1.4]
+  ];
+
+  wheelPositions.forEach(pos => {
+    const wheel = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.45, 0.45, 0.3, 32),
+      wheelMaterial
+    );
+    wheel.rotation.z = Math.PI / 2;
+    wheel.position.set(...pos);
+    car.add(wheel);
+  });
+
+  scene.add(car);
+  return car;
+}
+
+const myCar = createCar(scene);
