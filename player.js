@@ -82,10 +82,7 @@ export function setupPlayer(scene, camera) {
 
   // PLAYER START POSITION
   player.position.set(0, 3, 0);
-
-  // PLAYER SIZE REDUCED
   player.scale.setScalar(0.2);
-
   scene.add(player);
 
   // CAMERA SETTINGS
@@ -103,6 +100,13 @@ export function setupPlayer(scene, camera) {
   let playerMode = false;
   let rotatingCamera = false;
   let lastPointerX = 0;
+
+  // JUMP SETTINGS
+  let isJumping = false;
+  let jumpVelocity = 0;
+
+  const JUMP_POWER = 360;
+  const GRAVITY = 900;
 
   const cameraCanvas = document.querySelector("#game canvas");
 
@@ -209,7 +213,7 @@ export function setupPlayer(scene, camera) {
     };
 
     setStatus(
-      `${names[mode]} | W/S Move | A/D Turn | Mouse Wheel Zoom`
+      `${names[mode]} | W/S Move | A/D Turn | Space Jump | Mouse Wheel Zoom`
     );
   }
 
@@ -273,6 +277,9 @@ export function setupPlayer(scene, camera) {
       rotatingCamera = false;
       cameraYawOffset = 0;
 
+      isJumping = false;
+      jumpVelocity = 0;
+
       setStatus("Player OFF: Map Editor ready.");
 
       Object.keys(keys).forEach(key => delete keys[key]);
@@ -303,6 +310,18 @@ export function setupPlayer(scene, camera) {
       return;
     }
 
+    // JUMP
+    if (key === " " || key === "spacebar") {
+      event.preventDefault();
+
+      if (!isJumping) {
+        isJumping = true;
+        jumpVelocity = JUMP_POWER;
+      }
+
+      return;
+    }
+
     if (
       [
         "w", "a", "s", "d",
@@ -325,6 +344,27 @@ export function setupPlayer(scene, camera) {
     rotatingCamera = false;
   });
 
+  // JUMP PHYSICS
+  function updateJump(delta, groundY) {
+    if (isJumping) {
+      jumpVelocity -= GRAVITY * delta;
+      player.position.y += jumpVelocity * delta;
+
+      if (player.position.y <= groundY) {
+        player.position.y = groundY;
+        jumpVelocity = 0;
+        isJumping = false;
+      }
+    } else {
+      player.position.y = THREE.MathUtils.damp(
+        player.position.y,
+        groundY,
+        12,
+        delta
+      );
+    }
+  }
+
   // PLAYER MOVEMENT AND TURNING
   function animatePlayer(delta) {
     const forward = keys.w || keys.arrowup;
@@ -333,9 +373,9 @@ export function setupPlayer(scene, camera) {
     const left = keys.a || keys.arrowleft;
     const right = keys.d || keys.arrowright;
 
-    // TURN LEFT AND RIGHT
     const turnSpeed = 2.5;
 
+    // TURN LEFT AND RIGHT
     if (left) {
       player.rotation.y += turnSpeed * delta;
     }
@@ -349,10 +389,7 @@ export function setupPlayer(scene, camera) {
 
     if (moving) {
       const direction = forward ? 1 : -1;
-
-      // SPEED UNCHANGED
       const speed = keys.shift ? 620 : 330;
-
       const distance = speed * delta * direction;
 
       const nextX =
@@ -371,18 +408,16 @@ export function setupPlayer(scene, camera) {
 
       walkTime += delta * (keys.shift ? 12 : 8);
 
-      const swing = Math.sin(walkTime) * 0.65;
+      if (!isJumping) {
+        const swing = Math.sin(walkTime) * 0.65;
 
-      leftLeg.rotation.x = swing;
-      rightLeg.rotation.x = -swing;
-      leftArm.rotation.x = -swing * 0.75;
-      rightArm.rotation.x = swing * 0.75;
+        leftLeg.rotation.x = swing;
+        rightLeg.rotation.x = -swing;
+        leftArm.rotation.x = -swing * 0.75;
+        rightArm.rotation.x = swing * 0.75;
+      }
 
-      player.position.y =
-        getPlayerGroundY() +
-        Math.abs(Math.sin(walkTime * 2)) * 0.6;
-
-    } else {
+    } else if (!isJumping) {
       leftLeg.rotation.x = THREE.MathUtils.damp(
         leftLeg.rotation.x, 0, 10, delta
       );
@@ -398,14 +433,19 @@ export function setupPlayer(scene, camera) {
       rightArm.rotation.x = THREE.MathUtils.damp(
         rightArm.rotation.x, 0, 10, delta
       );
-
-      player.position.y = THREE.MathUtils.damp(
-        player.position.y,
-        getPlayerGroundY(),
-        10,
-        delta
-      );
     }
+
+    // JUMP POSE
+    if (isJumping) {
+      leftLeg.rotation.x = -0.35;
+      rightLeg.rotation.x = -0.35;
+      leftArm.rotation.x = -0.8;
+      rightArm.rotation.x = -0.8;
+    }
+
+    // GROUND AND JUMP UPDATE
+    const groundY = getPlayerGroundY();
+    updateJump(delta, groundY);
   }
 
   // CAMERA FOLLOW AND FOUR VIEWS
@@ -500,6 +540,6 @@ export function setupPlayer(scene, camera) {
     updateCamera(delta);
   }
 
-  setStatus("Player ready. Reduced player size loaded.");
+  setStatus("Player ready. Space = Jump.");
   moveLoop();
 }
