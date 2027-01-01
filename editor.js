@@ -11,6 +11,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
   const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), -4);
 
   const objects = [];
+  const generatedRoads = [];
 
   let selected = null;
   let placing = false;
@@ -23,11 +24,23 @@ export function setupEditor(THREE, scene, camera, renderer) {
   let undoStack = [];
   let redoStack = [];
 
+  // AI ROAD GENERATOR
+  let roadMode = false;
+  let roadPoints = [];
+  let roadMarkers = [];
+
+  const roadInfo = document.getElementById("roadInfo");
+
   function say(message) {
     if (status) status.textContent = message;
   }
 
-  // SAVE OBJECT POSITION, ROTATION AND SIZE
+  function updateRoadInfo() {
+    if (roadInfo) {
+      roadInfo.textContent = "Road Points: " + roadPoints.length;
+    }
+  }
+
   function snapshotObjects() {
     return objects.map(item => ({
       type: item.userData.kind,
@@ -40,9 +53,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
   function saveHistory(snapshot = snapshotObjects()) {
     undoStack.push(snapshot);
 
-    if (undoStack.length > 30) {
-      undoStack.shift();
-    }
+    if (undoStack.length > 30) undoStack.shift();
 
     redoStack = [];
   }
@@ -66,7 +77,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
         new THREE.CylinderGeometry(12, 16, 65, 8),
         new THREE.MeshStandardMaterial({ color: 0x76502e })
       );
-
       trunk.position.y = 32;
       group.add(trunk);
 
@@ -74,7 +84,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
         new THREE.SphereGeometry(48, 12, 10),
         new THREE.MeshStandardMaterial({ color: colors.tree })
       );
-
       leaves.position.y = 95;
       group.add(leaves);
 
@@ -83,7 +92,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
         new THREE.CylinderGeometry(5, 7, 120, 8),
         new THREE.MeshStandardMaterial({ color: 0x333333 })
       );
-
       pole.position.y = 60;
       group.add(pole);
 
@@ -94,7 +102,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
           emissive: 0x665522
         })
       );
-
       bulb.position.set(0, 125, 0);
       group.add(bulb);
 
@@ -117,7 +124,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
           new THREE.BoxGeometry(18, 65, 5),
           new THREE.MeshBasicMaterial({ color: 0xe53935 })
         );
-
         crossV.position.set(0, height * 0.72, 62);
         group.add(crossV);
 
@@ -125,7 +131,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
           new THREE.BoxGeometry(55, 18, 5),
           new THREE.MeshBasicMaterial({ color: 0xe53935 })
         );
-
         crossH.position.set(0, height * 0.72, 62);
         group.add(crossH);
       }
@@ -148,7 +153,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
     }
   }
 
-  // GET MAP POSITION
+  // MAP POSITION
   function getGroundPoint(event) {
     const rect = canvas.getBoundingClientRect();
 
@@ -164,6 +169,153 @@ export function setupEditor(THREE, scene, camera, renderer) {
     }
 
     return null;
+  }
+
+  // =====================================
+  // AI ROAD GENERATOR
+  // =====================================
+
+  function clearRoadMarkers() {
+    roadMarkers.forEach(marker => {
+      scene.remove(marker);
+      marker.geometry.dispose();
+      marker.material.dispose();
+    });
+
+    roadMarkers = [];
+  }
+
+  function addRoadPoint(point) {
+    const marker = new THREE.Mesh(
+      new THREE.SphereGeometry(18, 12, 8),
+      new THREE.MeshBasicMaterial({ color: 0x00ff88 })
+    );
+
+    marker.position.set(point.x, 18, point.z);
+    scene.add(marker);
+    roadMarkers.push(marker);
+
+    roadPoints.push(
+      new THREE.Vector3(point.x, 5, point.z)
+    );
+
+    updateRoadInfo();
+    say("Road point " + roadPoints.length + " added.");
+  }
+
+  function undoRoadPoint() {
+    if (!roadPoints.length) {
+      say("No road point to undo.");
+      return;
+    }
+
+    roadPoints.pop();
+
+    const marker = roadMarkers.pop();
+
+    if (marker) {
+      scene.remove(marker);
+      marker.geometry.dispose();
+      marker.material.dispose();
+    }
+
+    updateRoadInfo();
+    say("Last road point removed.");
+  }
+
+  function cancelRoad() {
+    roadMode = false;
+    roadPoints = [];
+    clearRoadMarkers();
+    updateRoadInfo();
+    say("Road cancelled.");
+  }
+
+  function createRoadGeometry(points, width) {
+    const curve = new THREE.CatmullRomCurve3(
+      points,
+      false,
+      "centripetal"
+    );
+
+    const divisions = Math.max(30, points.length * 20);
+    const vertices = [];
+    const indices = [];
+
+    for (let i = 0; i <= divisions; i++) {
+      const t = i / divisions;
+      const center = curve.getPointAt(t);
+      const tangent = curve.getTangentAt(t).normalize();
+
+      const side = new THREE.Vector3()
+        .crossVectors(tangent, new THREE.Vector3(0, 1, 0))
+        .normalize();
+
+      const half = width / 2;
+
+      vertices.push(
+        center.x + side.x * half, 6, center.z + side.z * half,
+        center.x - side.x * half, 6, center.z - side.z * half
+      );
+
+      if (i < divisions) {
+        const a = i * 2;
+
+        indices.push(a, a + 1, a + 2);
+        indices.push(a + 1, a + 3, a + 2);
+      }
+    }
+
+    const geometry = new THREE.BufferGeometry();
+
+    geometry.setAttribute(
+      "position",
+      new THREE.Float32BufferAttribute(vertices, 3)
+    );
+
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+
+    return geometry;
+  }
+
+  function finishRoad() {
+    if (roadPoints.length < 2) {
+      say("Road ke liye kam se kam 2 points chahiye.");
+      return;
+    }
+
+    const widthInput = document.getElementById("roadWidth");
+
+    const width = Math.max(
+      2,
+      Math.min(50, Number(widthInput?.value) || 12)
+    );
+
+    const geometry = createRoadGeometry(roadPoints, width);
+
+    const road = new THREE.Mesh(
+      geometry,
+      new THREE.MeshStandardMaterial({
+        color: 0x30343a,
+        roughness: 0.95,
+        side: THREE.DoubleSide
+      })
+    );
+
+    road.position.y = 0;
+    road.userData.kind = "road";
+
+    scene.add(road);
+    generatedRoads.push(road);
+
+    roadMode = false;
+    roadPoints = [];
+
+    clearRoadMarkers();
+    updateRoadInfo();
+
+    say("3D Road successfully created!");
   }
 
   // FIND OBJECT UNDER MOUSE
@@ -191,12 +343,17 @@ export function setupEditor(THREE, scene, camera, renderer) {
     return obj;
   }
 
-  // PLACE OR SELECT OBJECT
+  // PLACE OR SELECT OBJECT / ADD ROAD POINT
   canvas.addEventListener("pointerdown", event => {
     if (event.button !== 0) return;
 
     const point = getGroundPoint(event);
     if (!point) return;
+
+    if (roadMode) {
+      addRoadPoint(point);
+      return;
+    }
 
     if (placing) {
       saveHistory();
@@ -232,7 +389,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
       selected.position.x = point.x;
       selected.position.z = point.z;
 
-      say("Selected object moved to new location.");
+      say("Selected object moved.");
 
     } else {
       say("Choose an object or select an existing one.");
@@ -281,7 +438,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
   canvas.addEventListener("pointerup", finishDrag);
   canvas.addEventListener("pointercancel", finishDrag);
 
-  // ROTATE SELECTED OBJECT
+  // ROTATE
   function rotateSelected(direction) {
     if (!selected) {
       say("Select an object first.");
@@ -289,13 +446,11 @@ export function setupEditor(THREE, scene, camera, renderer) {
     }
 
     saveHistory();
-
     selected.rotation.y += direction * Math.PI / 12;
-
     say("Object rotated.");
   }
 
-  // RESIZE SELECTED OBJECT
+  // RESIZE
   function resizeSelected(multiplier) {
     if (!selected) {
       say("Select an object first.");
@@ -310,13 +465,11 @@ export function setupEditor(THREE, scene, camera, renderer) {
     }
 
     saveHistory();
-
     selected.scale.multiplyScalar(multiplier);
-
     say("Object size changed.");
   }
 
-  // DELETE SELECTED OBJECT
+  // DELETE OBJECT
   function deleteSelected() {
     if (!selected) {
       say("Pehle object select karo.");
@@ -324,21 +477,16 @@ export function setupEditor(THREE, scene, camera, renderer) {
     }
 
     saveHistory();
-
     scene.remove(selected);
 
     const index = objects.indexOf(selected);
 
-    if (index !== -1) {
-      objects.splice(index, 1);
-    }
+    if (index !== -1) objects.splice(index, 1);
 
     selectObject(null);
-
     say("Object deleted.");
   }
 
-  // DELETE BUTTON
   const deleteButton = document.getElementById("deleteObject");
 
   if (deleteButton) {
@@ -359,16 +507,12 @@ export function setupEditor(THREE, scene, camera, renderer) {
 
     if (key === "q") {
       rotateSelected(-1);
-
     } else if (key === "e") {
       rotateSelected(1);
-
     } else if (key === "+" || key === "=") {
       resizeSelected(1.1);
-
     } else if (key === "-") {
       resizeSelected(0.9);
-
     } else if (
       key === "delete" ||
       key === "backspace"
@@ -380,7 +524,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
   window.addEventListener("keydown", keyboardHandler);
 
   // MOUSE WHEEL
-  // Player Mode में wheel object resize नहीं करेगा.
   canvas.addEventListener("wheel", event => {
     const playerButton = document.getElementById("playerMode");
 
@@ -396,7 +539,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
     event.preventDefault();
 
     resizeSelected(event.deltaY < 0 ? 1.05 : 0.95);
-
   }, { passive: false });
 
   // CHAT COMMANDS
@@ -425,8 +567,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
 
     if (
       text.includes("left") ||
-      text.includes("बाएं") ||
-      text.includes("घुमाओ बाएं")
+      text.includes("बाएं")
     ) {
       rotateSelected(-1);
       return;
@@ -474,6 +615,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
     if (match) {
       objectType.value = match[0];
       placing = true;
+      roadMode = false;
 
       say(match[0] + " selected. Now click on the map.");
       return;
@@ -491,13 +633,12 @@ export function setupEditor(THREE, scene, camera, renderer) {
       JSON.stringify(data)
     );
 
-    say("Map saved in this browser.");
+    say("Objects saved in this browser. Roads are not saved yet.");
   }
 
   // RESTORE OBJECTS
   function restore(snapshot) {
     objects.forEach(obj => scene.remove(obj));
-
     objects.length = 0;
 
     selectObject(null);
@@ -554,7 +695,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
     command.value = "";
   };
 
-  // ENTER KEY
   command.addEventListener("keydown", event => {
     if (event.key === "Enter") {
       runCommand(command.value);
@@ -562,14 +702,31 @@ export function setupEditor(THREE, scene, camera, renderer) {
     }
   });
 
+  // ROAD BUTTONS
+  document.getElementById("startRoad").onclick = () => {
+    placing = false;
+    roadMode = true;
+    roadPoints = [];
+    clearRoadMarkers();
+    updateRoadInfo();
+
+    say("Road mode ON. Click map to add road points.");
+  };
+
+  document.getElementById("undoRoadPoint").onclick = undoRoadPoint;
+  document.getElementById("finishRoad").onclick = finishRoad;
+  document.getElementById("cancelRoad").onclick = cancelRoad;
+
   // PLACE MODE
   document.getElementById("placeMode").onclick = () => {
+    roadMode = false;
     placing = true;
     say("Placement enabled. Click the map.");
   };
 
   // SELECT MODE
   document.getElementById("selectMode").onclick = () => {
+    roadMode = false;
     placing = false;
     say("Select mode enabled.");
   };
@@ -585,7 +742,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
     }
 
     redoStack.push(snapshotObjects());
-
     restore(undoStack.pop());
 
     say("Undo complete.");
@@ -599,7 +755,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
     }
 
     undoStack.push(snapshotObjects());
-
     restore(redoStack.pop());
 
     say("Redo complete.");
@@ -626,9 +781,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
 
     recognition.onresult = event => {
       const spoken = event.results[0][0].transcript;
-
       command.value = spoken;
-
       runCommand(spoken);
     };
 
@@ -644,13 +797,23 @@ export function setupEditor(THREE, scene, camera, renderer) {
 
   loadSaved();
 
-  say("Baramati Editor ready. Move, Rotate, Resize and Delete enabled.");
+  say("Baramati Editor and AI Road Generator ready!");
 
   return {
     runCommand,
     saveMap,
     rotateSelected,
     resizeSelected,
-    deleteSelected
+    deleteSelected,
+    startRoad: () => {
+      placing = false;
+      roadMode = true;
+      roadPoints = [];
+      clearRoadMarkers();
+      updateRoadInfo();
+    },
+    finishRoad,
+    cancelRoad,
+    undoRoadPoint
   };
 }
