@@ -24,7 +24,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
   let undoStack = [];
   let redoStack = [];
 
-  // AI ROAD GENERATOR
   let roadMode = false;
   let roadPoints = [];
   let roadMarkers = [];
@@ -52,9 +51,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
 
   function saveHistory(snapshot = snapshotObjects()) {
     undoStack.push(snapshot);
-
     if (undoStack.length > 30) undoStack.shift();
-
     redoStack = [];
   }
 
@@ -171,10 +168,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
     return null;
   }
 
-  // =====================================
-  // AI ROAD GENERATOR
-  // =====================================
-
+  // ROAD GENERATOR
   function clearRoadMarkers() {
     roadMarkers.forEach(marker => {
       scene.remove(marker);
@@ -195,9 +189,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
     scene.add(marker);
     roadMarkers.push(marker);
 
-    roadPoints.push(
-      new THREE.Vector3(point.x, 5, point.z)
-    );
+    roadPoints.push(new THREE.Vector3(point.x, 5, point.z));
 
     updateRoadInfo();
     say("Road point " + roadPoints.length + " added.");
@@ -231,18 +223,25 @@ export function setupEditor(THREE, scene, camera, renderer) {
     say("Road cancelled.");
   }
 
-  function createRoadGeometry(points, width) {
-    const curve = new THREE.CatmullRomCurve3(
+  // SMOOTH ROAD CURVE
+  function createRoadCurve(points) {
+    return new THREE.CatmullRomCurve3(
       points,
       false,
       "centripetal"
     );
+  }
 
-    const divisions = Math.max(30, points.length * 20);
+  // ROAD SURFACE GEOMETRY
+  function createRoadGeometry(curve, width, start = 0, end = 1) {
+    const divisions = Math.max(40, roadPoints.length * 30);
     const vertices = [];
     const indices = [];
 
-    for (let i = 0; i <= divisions; i++) {
+    const first = Math.floor(start * divisions);
+    const last = Math.ceil(end * divisions);
+
+    for (let i = first; i <= last; i++) {
       const t = i / divisions;
       const center = curve.getPointAt(t);
       const tangent = curve.getTangentAt(t).normalize();
@@ -258,9 +257,8 @@ export function setupEditor(THREE, scene, camera, renderer) {
         center.x - side.x * half, 6, center.z - side.z * half
       );
 
-      if (i < divisions) {
-        const a = i * 2;
-
+      if (i < last) {
+        const a = (i - first) * 2;
         indices.push(a, a + 1, a + 2);
         indices.push(a + 1, a + 3, a + 2);
       }
@@ -279,6 +277,62 @@ export function setupEditor(THREE, scene, camera, renderer) {
     return geometry;
   }
 
+  // ROAD MARKING STRIP
+  function createRoadStrip(curve, offset, stripWidth, start, end, color) {
+    const divisions = Math.max(40, roadPoints.length * 30);
+    const vertices = [];
+    const indices = [];
+
+    const first = Math.floor(start * divisions);
+    const last = Math.ceil(end * divisions);
+
+    for (let i = first; i <= last; i++) {
+      const t = i / divisions;
+      const center = curve.getPointAt(t);
+      const tangent = curve.getTangentAt(t).normalize();
+
+      const side = new THREE.Vector3()
+        .crossVectors(tangent, new THREE.Vector3(0, 1, 0))
+        .normalize();
+
+      const middle = center.clone().addScaledVector(side, offset);
+      const half = stripWidth / 2;
+
+      vertices.push(
+        middle.x + side.x * half, 7, middle.z + side.z * half,
+        middle.x - side.x * half, 7, middle.z - side.z * half
+      );
+
+      if (i < last) {
+        const a = (i - first) * 2;
+        indices.push(a, a + 1, a + 2);
+        indices.push(a + 1, a + 3, a + 2);
+      }
+    }
+
+    const geometry = new THREE.BufferGeometry();
+
+    geometry.setAttribute(
+      "position",
+      new THREE.Float32BufferAttribute(vertices, 3)
+    );
+
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+
+    const material = new THREE.MeshBasicMaterial({
+      color,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    });
+
+    const strip = new THREE.Mesh(geometry, material);
+    strip.userData.kind = "roadMarking";
+
+    return strip;
+  }
+
+  // REALISTIC ROAD
   function finishRoad() {
     if (roadPoints.length < 2) {
       say("Road ke liye kam se kam 2 points chahiye.");
@@ -292,22 +346,50 @@ export function setupEditor(THREE, scene, camera, renderer) {
       Math.min(50, Number(widthInput?.value) || 12)
     );
 
-    const geometry = createRoadGeometry(roadPoints, width);
+    const curve = createRoadCurve(roadPoints);
 
+    const roadGroup = new THREE.Group();
+    roadGroup.userData.kind = "road";
+
+    // Asphalt base
     const road = new THREE.Mesh(
-      geometry,
+      createRoadGeometry(curve, width),
       new THREE.MeshStandardMaterial({
-        color: 0x30343a,
-        roughness: 0.95,
+        color: 0x292d32,
+        roughness: 1,
+        metalness: 0,
         side: THREE.DoubleSide
       })
     );
 
-    road.position.y = 0;
     road.userData.kind = "road";
+    roadGroup.add(road);
 
-    scene.add(road);
-    generatedRoads.push(road);
+    // White edge lines
+    const edgeOffset = width / 2 - 0.45;
+
+    roadGroup.add(
+      createRoadStrip(curve, edgeOffset, 0.45, 0, 1, 0xe8e8e8)
+    );
+
+    roadGroup.add(
+      createRoadStrip(curve, -edgeOffset, 0.45, 0, 1, 0xe8e8e8)
+    );
+
+    // Broken centre line
+    const dashCount = Math.max(8, roadPoints.length * 12);
+
+    for (let i = 0; i < dashCount; i++) {
+      const start = i / dashCount;
+      const end = Math.min(start + 0.45 / dashCount, 1);
+
+      roadGroup.add(
+        createRoadStrip(curve, 0, 0.35, start, end, 0xf5f1d8)
+      );
+    }
+
+    scene.add(roadGroup);
+    generatedRoads.push(roadGroup);
 
     roadMode = false;
     roadPoints = [];
@@ -315,7 +397,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
     clearRoadMarkers();
     updateRoadInfo();
 
-    say("3D Road successfully created!");
+    say("Realistic 3D Road successfully created!");
   }
 
   // FIND OBJECT UNDER MOUSE
@@ -343,7 +425,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
     return obj;
   }
 
-  // PLACE OR SELECT OBJECT / ADD ROAD POINT
+  // PLACE OR SELECT / ROAD POINT
   canvas.addEventListener("pointerdown", event => {
     if (event.button !== 0) return;
 
@@ -480,7 +562,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
     scene.remove(selected);
 
     const index = objects.indexOf(selected);
-
     if (index !== -1) objects.splice(index, 1);
 
     selectObject(null);
@@ -513,10 +594,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
       resizeSelected(1.1);
     } else if (key === "-") {
       resizeSelected(0.9);
-    } else if (
-      key === "delete" ||
-      key === "backspace"
-    ) {
+    } else if (key === "delete" || key === "backspace") {
       deleteSelected();
     }
   }
@@ -537,7 +615,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
     if (!selected) return;
 
     event.preventDefault();
-
     resizeSelected(event.deltaY < 0 ? 1.05 : 0.95);
   }, { passive: false });
 
@@ -557,26 +634,17 @@ export function setupEditor(THREE, scene, camera, renderer) {
       return;
     }
 
-    if (
-      text.includes("save") ||
-      text.includes("सेव")
-    ) {
+    if (text.includes("save") || text.includes("सेव")) {
       saveMap();
       return;
     }
 
-    if (
-      text.includes("left") ||
-      text.includes("बाएं")
-    ) {
+    if (text.includes("left") || text.includes("बाएं")) {
       rotateSelected(-1);
       return;
     }
 
-    if (
-      text.includes("right") ||
-      text.includes("दाएं")
-    ) {
+    if (text.includes("right") || text.includes("दाएं")) {
       rotateSelected(1);
       return;
     }
@@ -633,7 +701,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
       JSON.stringify(data)
     );
 
-    say("Objects saved in this browser. Roads are not saved yet.");
+    say("Objects saved in this browser. Generated roads are not saved yet.");
   }
 
   // RESTORE OBJECTS
@@ -762,8 +830,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
 
   // VOICE COMMAND
   const SpeechRecognition =
-    window.SpeechRecognition ||
-    window.webkitSpeechRecognition;
+    window.SpeechRecognition || window.webkitSpeechRecognition;
 
   const voiceButton = document.getElementById("voice");
 
@@ -791,8 +858,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
 
   } else {
     voiceButton.disabled = true;
-    voiceButton.textContent =
-      "Voice not supported in this browser";
+    voiceButton.textContent = "Voice not supported in this browser";
   }
 
   loadSaved();
