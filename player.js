@@ -86,19 +86,22 @@ export function setupPlayer(scene, camera) {
   // CAMERA SETTINGS
   const oldCameraPosition = camera.position.clone();
   const oldCameraTarget = new THREE.Vector3(0, 0, 0);
+  const oldCameraUp = camera.up.clone();
 
-  let cameraYaw = 0;
   let cameraDistance = 470;
-  let cameraHeight = 235;
+  let cameraYawOffset = 0;
+  let cameraMode = 1;
 
   const desiredCameraPosition = new THREE.Vector3();
+  const cameraTarget = new THREE.Vector3();
 
-  // CAMERA MOUSE CONTROLS
-  const cameraCanvas = document.querySelector("#game canvas");
-
+  let playerMode = false;
   let rotatingCamera = false;
   let lastPointerX = 0;
 
+  const cameraCanvas = document.querySelector("#game canvas");
+
+  // CAMERA MOUSE CONTROLS
   if (cameraCanvas) {
     cameraCanvas.addEventListener("contextmenu", event => {
       event.preventDefault();
@@ -118,7 +121,7 @@ export function setupPlayer(scene, camera) {
       const movementX = event.clientX - lastPointerX;
       lastPointerX = event.clientX;
 
-      cameraYaw -= movementX * 0.006;
+      cameraYawOffset -= movementX * 0.006;
     });
 
     cameraCanvas.addEventListener("pointerup", () => {
@@ -134,12 +137,13 @@ export function setupPlayer(scene, camera) {
       if (!playerMode) return;
 
       event.preventDefault();
+
       cameraDistance += event.deltaY * 0.5;
 
       cameraDistance = THREE.MathUtils.clamp(
         cameraDistance,
         180,
-        1100
+        1800
       );
     }, { passive: false });
   }
@@ -147,7 +151,6 @@ export function setupPlayer(scene, camera) {
   const keys = Object.create(null);
   const clock = new THREE.Clock();
 
-  let playerMode = false;
   let walkTime = 0;
 
   // MAP BOUNDARIES
@@ -159,6 +162,22 @@ export function setupPlayer(scene, camera) {
 
   function setStatus(message) {
     if (status) status.textContent = message;
+  }
+
+  // CAMERA VIEW SELECTOR
+  function setCameraMode(mode) {
+    cameraMode = mode;
+
+    const names = {
+      1: "Third-Person View",
+      2: "Top View",
+      3: "First-Person View",
+      4: "High View"
+    };
+
+    setStatus(
+      `${names[mode]} | W/S Move | A/D Turn | Mouse Wheel Zoom`
+    );
   }
 
   // COLLISION
@@ -206,14 +225,14 @@ export function setupPlayer(scene, camera) {
     if (playerMode) {
       document.getElementById("selectMode")?.click();
 
-      setStatus(
-        "W/S Move | A/D Turn | Shift Run | Right Mouse Rotate | Wheel Zoom"
-      );
+      setCameraMode(1);
     } else {
       camera.position.copy(oldCameraPosition);
+      camera.up.copy(oldCameraUp);
       camera.lookAt(oldCameraTarget);
 
       rotatingCamera = false;
+      cameraYawOffset = 0;
 
       setStatus("Player OFF: Map Editor ready.");
 
@@ -237,6 +256,13 @@ export function setupPlayer(scene, camera) {
     ) return;
 
     const key = event.key.toLowerCase();
+
+    // CAMERA VIEWS
+    if (["1", "2", "3", "4"].includes(key)) {
+      event.preventDefault();
+      setCameraMode(Number(key));
+      return;
+    }
 
     if (
       [
@@ -268,7 +294,7 @@ export function setupPlayer(scene, camera) {
     const left = keys.a || keys.arrowleft;
     const right = keys.d || keys.arrowright;
 
-    // LEFT-RIGHT TURNING
+    // TURN LEFT AND RIGHT
     const turnSpeed = 2.5;
 
     if (left) {
@@ -279,12 +305,11 @@ export function setupPlayer(scene, camera) {
       player.rotation.y -= turnSpeed * delta;
     }
 
-    // FORWARD-BACKWARD MOVEMENT
+    // FORWARD AND BACKWARD
     const moving = forward || backward;
 
     if (moving) {
       const direction = forward ? 1 : -1;
-
       const speed = keys.shift ? 620 : 330;
       const distance = speed * delta * direction;
 
@@ -329,27 +354,84 @@ export function setupPlayer(scene, camera) {
     }
   }
 
-  // CAMERA FOLLOW + ROTATION
+  // CAMERA FOLLOW AND FOUR VIEWS
   function updateCamera(delta) {
-    const offsetX = Math.sin(cameraYaw) * cameraDistance;
-    const offsetZ = Math.cos(cameraYaw) * cameraDistance;
+    const yaw = player.rotation.y + cameraYawOffset;
 
-    desiredCameraPosition.set(
-      player.position.x + offsetX,
-      player.position.y + cameraHeight,
-      player.position.z + offsetZ
-    );
+    const forwardX = Math.sin(player.rotation.y);
+    const forwardZ = Math.cos(player.rotation.y);
+
+    camera.up.set(0, 1, 0);
+
+    if (cameraMode === 1) {
+      // THIRD-PERSON: BEHIND THE PLAYER
+      const distance = cameraDistance;
+
+      desiredCameraPosition.set(
+        player.position.x - Math.sin(yaw) * distance,
+        player.position.y + 235,
+        player.position.z - Math.cos(yaw) * distance
+      );
+
+      cameraTarget.set(
+        player.position.x,
+        player.position.y + 65,
+        player.position.z
+      );
+
+    } else if (cameraMode === 2) {
+      // TOP VIEW: DIRECTLY ABOVE
+      desiredCameraPosition.set(
+        player.position.x,
+        player.position.y + Math.max(900, cameraDistance * 2.5),
+        player.position.z
+      );
+
+      cameraTarget.set(
+        player.position.x,
+        player.position.y,
+        player.position.z
+      );
+
+      camera.up.set(0, 0, -1);
+
+    } else if (cameraMode === 3) {
+      // FIRST-PERSON: PLAYER EYE VIEW
+      desiredCameraPosition.set(
+        player.position.x,
+        player.position.y + 105,
+        player.position.z
+      );
+
+      cameraTarget.set(
+        player.position.x + forwardX * 500,
+        player.position.y + 105,
+        player.position.z + forwardZ * 500
+      );
+
+    } else if (cameraMode === 4) {
+      // HIGH VIEW: HIGH AND BEHIND THE PLAYER
+      const distance = cameraDistance * 1.8;
+
+      desiredCameraPosition.set(
+        player.position.x - Math.sin(yaw) * distance,
+        player.position.y + 850,
+        player.position.z - Math.cos(yaw) * distance
+      );
+
+      cameraTarget.set(
+        player.position.x,
+        player.position.y + 30,
+        player.position.z
+      );
+    }
 
     camera.position.lerp(
       desiredCameraPosition,
       1 - Math.exp(-5 * delta)
     );
 
-    camera.lookAt(
-      player.position.x,
-      player.position.y + 65,
-      player.position.z
-    );
+    camera.lookAt(cameraTarget);
   }
 
   // GAME LOOP
