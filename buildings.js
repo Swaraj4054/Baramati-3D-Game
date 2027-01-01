@@ -17,7 +17,7 @@ export function createRoadMap(THREE, scene, onStatus = () => {}) {
             const imageW = image.width;
             const imageH = image.height;
 
-            const worldW = 12000;
+            const worldW = 18000;
             const worldH = worldW * imageH / imageW;
 
             // Ground base
