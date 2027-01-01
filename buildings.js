@@ -12,26 +12,33 @@ export function createRoadMap(THREE, scene, onStatus = () => {}) {
         "./Gemini_Generated_Image_cad98d3342762b59.png",
 
         (texture) => {
+
           texture.colorSpace = THREE.SRGBColorSpace;
           texture.anisotropy = 8;
 
           const imageW = texture.image.width;
           const imageH = texture.image.height;
+
           const worldW = 12000;
           const worldH = worldW * imageH / imageW;
 
           const sx = worldW / imageW;
           const sz = worldH / imageH;
 
+          // Image coordinates to 3D coordinates
           const toWorld = ([px, py]) => new THREE.Vector3(
             (px - imageW / 2) * sx,
-            9,
+            15,
             (imageH / 2 - py) * sz
           );
 
           // Ground base
           const base = new THREE.Mesh(
-            new THREE.BoxGeometry(worldW + 100, 100, worldH + 100),
+            new THREE.BoxGeometry(
+              worldW + 100,
+              100,
+              worldH + 100
+            ),
             new THREE.MeshStandardMaterial({
               color: 0x777777,
               roughness: 0.9
@@ -41,7 +48,7 @@ export function createRoadMap(THREE, scene, onStatus = () => {}) {
           base.position.y = -55;
           scene.add(base);
 
-          // Original Baramati map image
+          // Original map image
           const map = new THREE.Mesh(
             new THREE.PlaneGeometry(worldW, worldH),
             new THREE.MeshBasicMaterial({
@@ -54,60 +61,50 @@ export function createRoadMap(THREE, scene, onStatus = () => {}) {
           map.position.y = 1;
           scene.add(map);
 
+          // Road material
           const asphalt = new THREE.MeshStandardMaterial({
             color: 0x34383d,
-            roughness: 0.96
+            roughness: 0.96,
+            side: THREE.DoubleSide
           });
 
           const centerMat = new THREE.MeshBasicMaterial({
-            color: 0xf6d65b
+            color: 0xf6d65b,
+            side: THREE.DoubleSide
           });
 
           // Road geometry
           function ribbon(points, width, material) {
+
             const pts = points.map(toWorld);
-            const left = [];
-            const right = [];
+            const vertices = [];
+            const indices = [];
 
             for (let i = 0; i < pts.length; i++) {
+
               const before = pts[Math.max(0, i - 1)];
               const after = pts[Math.min(pts.length - 1, i + 1)];
 
               const dx = after.x - before.x;
               const dz = after.z - before.z;
+
               const len = Math.hypot(dx, dz) || 1;
 
               const ox = (-dz / len) * width / 2;
               const oz = (dx / len) * width / 2;
 
-              left.push([
-                pts[i].x + ox,
-                pts[i].z + oz
-              ]);
-
-              right.push([
-                pts[i].x - ox,
-                pts[i].z - oz
-              ]);
-            }
-
-            const vertices = [];
-
-            for (let i = 0; i < pts.length; i++) {
               vertices.push(
-                left[i][0], 10, left[i][1],
-                right[i][0], 10, right[i][1]
+                pts[i].x + ox, 15, pts[i].z + oz,
+                pts[i].x - ox, 15, pts[i].z - oz
               );
             }
-
-            const indices = [];
 
             for (let i = 0; i < pts.length - 1; i++) {
               const a = i * 2;
 
               indices.push(
-                a, a + 1, a + 2,
-                a + 1, a + 3, a + 2
+                a, a + 2, a + 1,
+                a + 1, a + 2, a + 3
               );
             }
 
@@ -122,26 +119,33 @@ export function createRoadMap(THREE, scene, onStatus = () => {}) {
             geometry.computeVertexNormals();
 
             const mesh = new THREE.Mesh(geometry, material);
+
             mesh.renderOrder = 2;
             scene.add(mesh);
           }
 
-          // Dashed center marking
+          // Dashed road center line
           function dashed(points) {
+
             const pts = points.map(toWorld);
 
             for (let i = 0; i < pts.length - 1; i++) {
+
               const a = pts[i];
               const b = pts[i + 1];
 
               const dx = b.x - a.x;
               const dz = b.z - a.z;
+
               const len = Math.hypot(dx, dz);
 
-              const ux = dx / (len || 1);
-              const uz = dz / (len || 1);
+              if (len < 1) continue;
+
+              const ux = dx / len;
+              const uz = dz / len;
 
               for (let d = 0; d < len; d += 123) {
+
                 const e = Math.min(len, d + 75);
 
                 const midX = a.x + ux * (d + e) / 2;
@@ -155,7 +159,8 @@ export function createRoadMap(THREE, scene, onStatus = () => {}) {
                 line.rotation.x = -Math.PI / 2;
                 line.rotation.z = -Math.atan2(dz, dx);
 
-                line.position.set(midX, 12, midZ);
+                line.position.set(midX, 18, midZ);
+
                 line.renderOrder = 3;
                 scene.add(line);
               }
@@ -223,6 +228,7 @@ export function createRoadMap(THREE, scene, onStatus = () => {}) {
             roads: mainRoads.length + localRoads.length,
             junctions: 12
           });
+
         },
 
         undefined,
