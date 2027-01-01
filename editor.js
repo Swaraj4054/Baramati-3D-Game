@@ -1,11 +1,14 @@
+
 export function setupEditor(THREE, scene, camera, renderer) {
   const status = document.getElementById("status");
   const command = document.getElementById("command");
   const objectType = document.getElementById("objectType");
   const selectedLabel = document.getElementById("selected");
 
+  const canvas = renderer.domElement;
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
+
   const ground = new THREE.Plane(
     new THREE.Vector3(0, 1, 0),
     -4
@@ -15,26 +18,26 @@ export function setupEditor(THREE, scene, camera, renderer) {
 
   let selected = null;
   let placing = false;
-
-  let undoStack = [];
-  let redoStack = [];
-
-  // DRAG AND DROP VARIABLES
   let dragging = null;
   let dragStartSnapshot = null;
   let dragMoved = false;
   let downX = 0;
   let downY = 0;
 
+  let undoStack = [];
+  let redoStack = [];
+
   function say(message) {
     status.textContent = message;
   }
 
-  // SAVE OBJECT POSITIONS FOR UNDO/REDO
+  // SAVE COMPLETE OBJECT TRANSFORMS
   function snapshotObjects() {
     return objects.map(item => ({
       type: item.userData.kind,
-      position: item.position.toArray()
+      position: item.position.toArray(),
+      rotation: item.rotation.y,
+      scale: item.scale.toArray()
     }));
   }
 
@@ -48,10 +51,9 @@ export function setupEditor(THREE, scene, camera, renderer) {
     redoStack = [];
   }
 
-  // CREATE 3D OBJECT
+  // CREATE OBJECT
   function makeObject(type, position) {
     const group = new THREE.Group();
-
     group.userData.kind = type;
 
     const colors = {
@@ -66,9 +68,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
     if (type === "tree") {
       const trunk = new THREE.Mesh(
         new THREE.CylinderGeometry(12, 16, 65, 8),
-        new THREE.MeshStandardMaterial({
-          color: 0x76502e
-        })
+        new THREE.MeshStandardMaterial({ color: 0x76502e })
       );
 
       trunk.position.y = 32;
@@ -76,9 +76,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
 
       const leaves = new THREE.Mesh(
         new THREE.SphereGeometry(48, 12, 10),
-        new THREE.MeshStandardMaterial({
-          color: colors.tree
-        })
+        new THREE.MeshStandardMaterial({ color: colors.tree })
       );
 
       leaves.position.y = 95;
@@ -87,9 +85,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
     } else if (type === "light") {
       const pole = new THREE.Mesh(
         new THREE.CylinderGeometry(5, 7, 120, 8),
-        new THREE.MeshStandardMaterial({
-          color: 0x333333
-        })
+        new THREE.MeshStandardMaterial({ color: 0x333333 })
       );
 
       pole.position.y = 60;
@@ -120,13 +116,10 @@ export function setupEditor(THREE, scene, camera, renderer) {
       building.position.y = height / 2;
       group.add(building);
 
-      // HOSPITAL RED CROSS
       if (type === "hospital") {
         const crossV = new THREE.Mesh(
           new THREE.BoxGeometry(18, 65, 5),
-          new THREE.MeshBasicMaterial({
-            color: 0xe53935
-          })
+          new THREE.MeshBasicMaterial({ color: 0xe53935 })
         );
 
         crossV.position.set(0, height * 0.72, 62);
@@ -134,9 +127,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
 
         const crossH = new THREE.Mesh(
           new THREE.BoxGeometry(55, 18, 5),
-          new THREE.MeshBasicMaterial({
-            color: 0xe53935
-          })
+          new THREE.MeshBasicMaterial({ color: 0xe53935 })
         );
 
         crossH.position.set(0, height * 0.72, 62);
@@ -145,7 +136,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
     }
 
     group.position.copy(position);
-
     scene.add(group);
     objects.push(group);
 
@@ -156,14 +146,15 @@ export function setupEditor(THREE, scene, camera, renderer) {
   function selectObject(obj) {
     selected = obj;
 
-    selectedLabel.textContent =
-      "Selected: " +
-      (obj ? obj.userData.kind : "Nothing");
+    if (selectedLabel) {
+      selectedLabel.textContent =
+        "Selected: " + (obj ? obj.userData.kind : "Nothing");
+    }
   }
 
   // FIND MAP POSITION
   function getGroundPoint(event) {
-    const rect = renderer.domElement.getBoundingClientRect();
+    const rect = canvas.getBoundingClientRect();
 
     pointer.x =
       ((event.clientX - rect.left) / rect.width) * 2 - 1;
@@ -184,7 +175,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
 
   // FIND OBJECT UNDER MOUSE
   function findObjectAt(event) {
-    const rect = renderer.domElement.getBoundingClientRect();
+    const rect = canvas.getBoundingClientRect();
 
     pointer.x =
       ((event.clientX - rect.left) / rect.width) * 2 - 1;
@@ -210,123 +201,162 @@ export function setupEditor(THREE, scene, camera, renderer) {
     return obj;
   }
 
-  // MOUSE DOWN: SELECT OR PLACE
-  renderer.domElement.addEventListener(
-    "pointerdown",
-    event => {
-      if (event.button !== 0) return;
+  // PLACE OR SELECT
+  canvas.addEventListener("pointerdown", event => {
+    if (event.button !== 0) return;
 
-      const point = getGroundPoint(event);
+    const point = getGroundPoint(event);
+    if (!point) return;
 
-      if (!point) return;
+    if (placing) {
+      saveHistory();
 
-      // PLACE OBJECT
-      if (placing) {
-        saveHistory();
+      const obj = makeObject(objectType.value, point);
+      selectObject(obj);
 
-        const obj = makeObject(
-          objectType.value,
-          point
-        );
+      placing = false;
+      say(obj.userData.kind + " placed. You can now move it.");
 
-        selectObject(obj);
-
-        placing = false;
-
-        say(
-          objectType.value +
-          " placed. Select and drag to move."
-        );
-
-        return;
-      }
-
-      // SELECT EXISTING OBJECT
-      const hitObject = findObjectAt(event);
-
-      if (hitObject) {
-        selectObject(hitObject);
-
-        dragging = hitObject;
-        dragStartSnapshot = snapshotObjects();
-        dragMoved = false;
-
-        downX = event.clientX;
-        downY = event.clientY;
-
-        renderer.domElement.setPointerCapture(
-          event.pointerId
-        );
-
-        say("Object selected. Drag mouse to move.");
-
-      } else {
-        selectObject(null);
-        say("Map location selected.");
-      }
+      return;
     }
-  );
 
-  // MOUSE MOVE: DRAG OBJECT
-  renderer.domElement.addEventListener(
-    "pointermove",
-    event => {
-      if (!dragging) return;
+    const hitObject = findObjectAt(event);
 
-      if (
-        Math.hypot(
-          event.clientX - downX,
-          event.clientY - downY
-        ) > 3
-      ) {
-        dragMoved = true;
-      }
+    if (hitObject) {
+      selectObject(hitObject);
 
-      if (!dragMoved) return;
+      dragging = hitObject;
+      dragStartSnapshot = snapshotObjects();
+      dragMoved = false;
 
-      const point = getGroundPoint(event);
+      downX = event.clientX;
+      downY = event.clientY;
 
-      if (!point) return;
+      canvas.setPointerCapture(event.pointerId);
+      say("Selected. Drag to move, Q/E to rotate, +/- to resize.");
 
-      dragging.position.x = point.x;
-      dragging.position.z = point.z;
+    } else if (selected) {
+      // CLICK MAP TO MOVE SELECTED OBJECT
+      saveHistory();
+      selected.position.x = point.x;
+      selected.position.z = point.z;
+
+      say("Selected object moved to new location.");
+
+    } else {
+      say("Choose an object or select an existing one.");
     }
-  );
+  });
 
-  // FINISH DRAGGING
+  // DRAG OBJECT
+  canvas.addEventListener("pointermove", event => {
+    if (!dragging) return;
+
+    if (
+      Math.hypot(
+        event.clientX - downX,
+        event.clientY - downY
+      ) > 3
+    ) {
+      dragMoved = true;
+    }
+
+    if (!dragMoved) return;
+
+    const point = getGroundPoint(event);
+    if (!point) return;
+
+    dragging.position.x = point.x;
+    dragging.position.z = point.z;
+  });
+
   function finishDrag(event) {
     if (!dragging) return;
 
     if (dragMoved) {
       saveHistory(dragStartSnapshot);
-
-      say("Object moved. Click Save to keep changes.");
+      say("Object moved.");
     }
 
     dragging = null;
     dragStartSnapshot = null;
     dragMoved = false;
 
-    if (
-      renderer.domElement.hasPointerCapture(
-        event.pointerId
-      )
-    ) {
-      renderer.domElement.releasePointerCapture(
-        event.pointerId
-      );
+    if (canvas.hasPointerCapture(event.pointerId)) {
+      canvas.releasePointerCapture(event.pointerId);
     }
   }
 
-  renderer.domElement.addEventListener(
-    "pointerup",
-    finishDrag
-  );
+  canvas.addEventListener("pointerup", finishDrag);
+  canvas.addEventListener("pointercancel", finishDrag);
 
-  renderer.domElement.addEventListener(
-    "pointercancel",
-    finishDrag
-  );
+  // ROTATE SELECTED OBJECT
+  function rotateSelected(direction) {
+    if (!selected) {
+      say("Select an object first.");
+      return;
+    }
+
+    saveHistory();
+    selected.rotation.y += direction * Math.PI / 12;
+
+    say("Object rotated.");
+  }
+
+  // RESIZE SELECTED OBJECT
+  function resizeSelected(multiplier) {
+    if (!selected) {
+      say("Select an object first.");
+      return;
+    }
+
+    const nextScale = selected.scale.x * multiplier;
+
+    if (nextScale < 0.25 || nextScale > 4) {
+      say("Maximum or minimum size reached.");
+      return;
+    }
+
+    saveHistory();
+
+    selected.scale.multiplyScalar(multiplier);
+
+    say("Object size changed.");
+  }
+
+  // KEYBOARD CONTROLS
+  function keyboardHandler(event) {
+    if (
+      event.target instanceof HTMLInputElement ||
+      event.target instanceof HTMLTextAreaElement ||
+      event.target instanceof HTMLSelectElement
+    ) return;
+
+    const key = event.key.toLowerCase();
+
+    if (key === "q") {
+      rotateSelected(-1);
+    } else if (key === "e") {
+      rotateSelected(1);
+    } else if (key === "+" || key === "=") {
+      resizeSelected(1.1);
+    } else if (key === "-") {
+      resizeSelected(0.9);
+    } else if (key === "delete" || key === "backspace") {
+      deleteSelected();
+    }
+  }
+
+  window.addEventListener("keydown", keyboardHandler);
+
+  // MOUSE WHEEL RESIZE
+  canvas.addEventListener("wheel", event => {
+    if (!selected) return;
+
+    event.preventDefault();
+
+    resizeSelected(event.deltaY < 0 ? 1.05 : 0.95);
+  }, { passive: false });
 
   // DELETE OBJECT
   function deleteSelected() {
@@ -339,17 +369,14 @@ export function setupEditor(THREE, scene, camera, renderer) {
 
     scene.remove(selected);
 
-    objects.splice(
-      objects.indexOf(selected),
-      1
-    );
+    const index = objects.indexOf(selected);
+    if (index !== -1) objects.splice(index, 1);
 
     selectObject(null);
-
     say("Object deleted.");
   }
 
-  // CHAT COMMAND SYSTEM
+  // CHAT COMMANDS
   function runCommand(raw) {
     const text = raw.toLowerCase().trim();
 
@@ -365,11 +392,43 @@ export function setupEditor(THREE, scene, camera, renderer) {
       return;
     }
 
-    if (
-      text.includes("save") ||
-      text.includes("सेव")
-    ) {
+    if (text.includes("save") || text.includes("सेव")) {
       saveMap();
+      return;
+    }
+
+    if (
+      text.includes("left") ||
+      text.includes("बाएं") ||
+      text.includes("घुमाओ बाएं")
+    ) {
+      rotateSelected(-1);
+      return;
+    }
+
+    if (
+      text.includes("right") ||
+      text.includes("दाएं")
+    ) {
+      rotateSelected(1);
+      return;
+    }
+
+    if (
+      text.includes("big") ||
+      text.includes("bada") ||
+      text.includes("बड़ा")
+    ) {
+      resizeSelected(1.1);
+      return;
+    }
+
+    if (
+      text.includes("small") ||
+      text.includes("chota") ||
+      text.includes("छोटा")
+    ) {
+      resizeSelected(0.9);
       return;
     }
 
@@ -388,20 +447,13 @@ export function setupEditor(THREE, scene, camera, renderer) {
 
     if (match) {
       objectType.value = match[0];
-
       placing = true;
 
-      say(
-        match[0] +
-        " selected. Now click on the map."
-      );
-
+      say(match[0] + " selected. Now click on the map.");
       return;
     }
 
-    say(
-      "Command abhi supported nahi hai. Object ka naam likho."
-    );
+    say("Command supported nahi hai. Object ka naam likho.");
   }
 
   // SAVE MAP
@@ -416,20 +468,48 @@ export function setupEditor(THREE, scene, camera, renderer) {
     say("Map saved in this browser.");
   }
 
-  // LOAD SAVED MAP
-  function loadSaved() {
-    const raw = localStorage.getItem(
-      "baramati-editor-map"
-    );
+  // RESTORE OBJECTS
+  function restore(snapshot) {
+    objects.forEach(obj => scene.remove(obj));
+    objects.length = 0;
 
+    selectObject(null);
+
+    snapshot.forEach(item => {
+      const obj = makeObject(
+        item.type,
+        new THREE.Vector3(...item.position)
+      );
+
+      obj.rotation.y = item.rotation || 0;
+
+      if (item.scale) {
+        obj.scale.fromArray(item.scale);
+      }
+    });
+  }
+
+  // LOAD SAVED OBJECTS
+  function loadSaved() {
+    const raw = localStorage.getItem("baramati-editor-map");
     if (!raw) return;
 
     try {
-      JSON.parse(raw).forEach(item => {
-        makeObject(
+      const data = JSON.parse(raw);
+
+      if (!Array.isArray(data)) return;
+
+      data.forEach(item => {
+        const obj = makeObject(
           item.type,
           new THREE.Vector3(...item.position)
         );
+
+        obj.rotation.y = item.rotation || 0;
+
+        if (item.scale) {
+          obj.scale.fromArray(item.scale);
+        }
       });
 
       say("Saved objects restored.");
@@ -438,24 +518,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
       console.error(error);
       say("Saved map could not be loaded.");
     }
-  }
-
-  // RESTORE OBJECTS
-  function restore(snapshot) {
-    objects.forEach(obj => scene.remove(obj));
-
-    objects.length = 0;
-
-    selected = null;
-
-    snapshot.forEach(item => {
-      makeObject(
-        item.type,
-        new THREE.Vector3(...item.position)
-      );
-    });
-
-    selectObject(null);
   }
 
   // SEND BUTTON
@@ -472,13 +534,13 @@ export function setupEditor(THREE, scene, camera, renderer) {
     }
   });
 
-  // PLACE MODE BUTTON
+  // PLACE MODE
   document.getElementById("placeMode").onclick = () => {
     placing = true;
     say("Placement enabled. Click the map.");
   };
 
-  // SELECT MODE BUTTON
+  // SELECT MODE
   document.getElementById("selectMode").onclick = () => {
     placing = false;
     say("Select mode enabled.");
@@ -487,7 +549,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
   // SAVE BUTTON
   document.getElementById("save").onclick = saveMap;
 
-  // UNDO BUTTON
+  // UNDO
   document.getElementById("undo").onclick = () => {
     if (!undoStack.length) {
       say("Nothing to undo.");
@@ -495,13 +557,12 @@ export function setupEditor(THREE, scene, camera, renderer) {
     }
 
     redoStack.push(snapshotObjects());
-
     restore(undoStack.pop());
 
     say("Undo complete.");
   };
 
-  // REDO BUTTON
+  // REDO
   document.getElementById("redo").onclick = () => {
     if (!redoStack.length) {
       say("Nothing to redo.");
@@ -509,13 +570,12 @@ export function setupEditor(THREE, scene, camera, renderer) {
     }
 
     undoStack.push(snapshotObjects());
-
     restore(redoStack.pop());
 
     say("Redo complete.");
   };
 
-  // VOICE COMMAND SYSTEM
+  // VOICE COMMAND
   const SpeechRecognition =
     window.SpeechRecognition ||
     window.webkitSpeechRecognition;
@@ -535,11 +595,8 @@ export function setupEditor(THREE, scene, camera, renderer) {
     };
 
     recognition.onresult = event => {
-      const spoken =
-        event.results[0][0].transcript;
-
+      const spoken = event.results[0][0].transcript;
       command.value = spoken;
-
       runCommand(spoken);
     };
 
@@ -549,20 +606,17 @@ export function setupEditor(THREE, scene, camera, renderer) {
 
   } else {
     voiceButton.disabled = true;
-
-    voiceButton.textContent =
-      "Voice not supported in this browser";
+    voiceButton.textContent = "Voice not supported in this browser";
   }
 
-  // LOAD SAVED OBJECTS
   loadSaved();
 
-  say(
-    "Editor ready. Chat, voice and mouse controls enabled."
-  );
+  say("Baramati Editor ready. Move, Rotate and Resize enabled.");
 
   return {
     runCommand,
-    saveMap
+    saveMap,
+    rotateSelected,
+    resizeSelected
   };
 }
