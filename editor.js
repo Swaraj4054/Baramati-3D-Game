@@ -338,23 +338,15 @@ export function setupEditor(THREE, scene, camera, renderer) {
     return strip;
   }
 
-  // RAISED CENTRE DIVIDER - FIXED
+  // CENTRE DIVIDER
   function createCentreDivider(curve, width) {
     const dividerWidth = Math.min(5, width * 0.06);
     const dividerHeight = 10;
 
     const group = new THREE.Group();
 
-    // Concrete divider base
-    // createRoadStrip already returns a THREE.Mesh.
     const base = createRoadStrip(
-      curve,
-      0,
-      dividerWidth,
-      0,
-      1,
-      0xb8b8b8,
-      8
+      curve, 0, dividerWidth, 0, 1, 0xb8b8b8, 8
     );
 
     base.material = new THREE.MeshStandardMaterial({
@@ -367,7 +359,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
     base.userData.kind = "roadDivider";
     group.add(base);
 
-    // Divider top surface
     const top = createRoadStrip(
       curve,
       0,
@@ -380,7 +371,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
 
     group.add(top);
 
-    // Yellow reflective markings
     const dashCount = Math.max(8, roadPoints.length * 8);
 
     for (let i = 0; i < dashCount; i++) {
@@ -467,6 +457,30 @@ export function setupEditor(THREE, scene, camera, renderer) {
     return group;
   }
 
+  // SAVE MAP: OBJECTS + ROADS
+  function saveMap() {
+    const data = {
+      objects: snapshotObjects(),
+
+      roads: generatedRoads.map(road => ({
+        points: road.userData.roadPoints,
+        settings: road.userData.roadSettings
+      }))
+    };
+
+    try {
+      localStorage.setItem(
+        "baramati-editor-map",
+        JSON.stringify(data)
+      );
+
+      say("Complete map saved, including roads!");
+    } catch (error) {
+      console.error(error);
+      say("Map save failed. Browser storage may be full.");
+    }
+  }
+
   // REALISTIC CUSTOM LANE ROAD
   function finishRoad() {
     if (roadPoints.length < 2) {
@@ -497,12 +511,13 @@ export function setupEditor(THREE, scene, camera, renderer) {
       return;
     }
 
+    const savedPoints = roadPoints.map(point => point.toArray());
+
     const curve = createRoadCurve(roadPoints);
 
     const roadGroup = new THREE.Group();
     roadGroup.userData.kind = "road";
 
-    // ASPHALT SURFACE
     const road = new THREE.Mesh(
       createRoadGeometry(curve, width),
       new THREE.MeshStandardMaterial({
@@ -520,15 +535,11 @@ export function setupEditor(THREE, scene, camera, renderer) {
     const edgeOffset = width / 2 - 1;
 
     roadGroup.add(
-      createRoadStrip(
-        curve, edgeOffset, 1, 0, 1, 0xe8e8e8, 8
-      )
+      createRoadStrip(curve, edgeOffset, 1, 0, 1, 0xe8e8e8, 8)
     );
 
     roadGroup.add(
-      createRoadStrip(
-        curve, -edgeOffset, 1, 0, 1, 0xe8e8e8, 8
-      )
+      createRoadStrip(curve, -edgeOffset, 1, 0, 1, 0xe8e8e8, 8)
     );
 
     // LANE CALCULATION
@@ -540,7 +551,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
     if (!hasDivider) {
       for (let i = 1; i < laneCount; i++) {
         const offset = -width / 2 + i * laneWidth;
-
         const dashCount = Math.max(12, roadPoints.length * 10);
 
         for (let d = 0; d < dashCount; d++) {
@@ -579,25 +589,17 @@ export function setupEditor(THREE, scene, camera, renderer) {
         : 1;
 
       roadGroup.add(
-        createDirectionArrow(
-          curve,
-          0.25,
-          offset,
-          direction
-        )
+        createDirectionArrow(curve, 0.25, offset, direction)
       );
 
       roadGroup.add(
-        createDirectionArrow(
-          curve,
-          0.75,
-          offset,
-          direction
-        )
+        createDirectionArrow(curve, 0.75, offset, direction)
       );
     }
 
-    // ROAD GROUP DETAILS
+    // SAVE ROAD SETTINGS AND POINTS
+    roadGroup.userData.roadPoints = savedPoints;
+
     roadGroup.userData.roadSettings = {
       width,
       laneCount,
@@ -615,7 +617,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
     updateRoadInfo();
 
     say(
-      "Road created: " +
+      "Road created and saved: " +
       laneCount +
       " lanes, width " +
       width +
@@ -624,6 +626,8 @@ export function setupEditor(THREE, scene, camera, renderer) {
       ", traffic " +
       trafficDirection
     );
+
+    saveMap();
   }
 
   // FIND OBJECT UNDER MOUSE
@@ -918,18 +922,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
     say("Command supported nahi hai. Object ka naam likho.");
   }
 
-  // SAVE MAP
-  function saveMap() {
-    const data = snapshotObjects();
-
-    localStorage.setItem(
-      "baramati-editor-map",
-      JSON.stringify(data)
-    );
-
-    say("Objects saved in this browser. Generated roads are not saved yet.");
-  }
-
   // RESTORE OBJECTS
   function restore(snapshot) {
     objects.forEach(obj => scene.remove(obj));
@@ -951,7 +943,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
     });
   }
 
-  // LOAD SAVED OBJECTS
+  // LOAD SAVED OBJECTS AND ROADS
   function loadSaved() {
     const raw = localStorage.getItem("baramati-editor-map");
 
@@ -960,9 +952,11 @@ export function setupEditor(THREE, scene, camera, renderer) {
     try {
       const data = JSON.parse(raw);
 
-      if (!Array.isArray(data)) return;
+      const savedObjects = Array.isArray(data)
+        ? data
+        : data.objects || [];
 
-      data.forEach(item => {
+      savedObjects.forEach(item => {
         const obj = makeObject(
           item.type,
           new THREE.Vector3(...item.position)
@@ -975,7 +969,42 @@ export function setupEditor(THREE, scene, camera, renderer) {
         }
       });
 
-      say("Saved objects restored.");
+      // RESTORE ALL ROADS
+      if (!Array.isArray(data) && Array.isArray(data.roads)) {
+        data.roads.forEach(savedRoad => {
+          if (
+            !Array.isArray(savedRoad.points) ||
+            savedRoad.points.length < 2
+          ) return;
+
+          const settings = savedRoad.settings || {};
+
+          const widthInput = document.getElementById("roadWidth");
+          const lanesInput = document.getElementById("roadLanes");
+          const dividerInput = document.getElementById("roadDivider");
+          const trafficInput = document.getElementById("roadTraffic");
+
+          if (widthInput) widthInput.value = settings.width ?? 100;
+          if (lanesInput) lanesInput.value = settings.laneCount ?? 2;
+          if (dividerInput) dividerInput.checked = settings.hasDivider ?? true;
+          if (trafficInput) {
+            trafficInput.value = settings.trafficDirection || "both";
+          }
+
+          roadPoints = savedRoad.points.map(
+            point => new THREE.Vector3(...point)
+          );
+
+          finishRoad();
+        });
+      }
+
+      roadPoints = [];
+      roadMode = false;
+      clearRoadMarkers();
+      updateRoadInfo();
+
+      say("Saved map and roads successfully restored!");
 
     } catch (error) {
       console.error(error);
