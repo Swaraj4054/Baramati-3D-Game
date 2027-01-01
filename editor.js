@@ -1,4 +1,3 @@
-```javascript
 export function setupEditor(THREE, scene, camera, renderer) {
   const status = document.getElementById("status");
   const command = document.getElementById("command");
