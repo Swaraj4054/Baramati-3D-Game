@@ -83,11 +83,64 @@ export function setupPlayer(scene, camera) {
   player.position.set(0, -4, 0);
   scene.add(player);
 
-  // CAMERA
+  // CAMERA SETTINGS
   const oldCameraPosition = camera.position.clone();
   const oldCameraTarget = new THREE.Vector3(0, 0, 0);
-  const cameraOffset = new THREE.Vector3(0, 235, 410);
+
+  let cameraYaw = 0;
+  let cameraDistance = 470;
+  let cameraHeight = 235;
+
   const desiredCameraPosition = new THREE.Vector3();
+
+  // CAMERA MOUSE CONTROLS
+  const cameraCanvas = document.querySelector("#game canvas");
+
+  let rotatingCamera = false;
+  let lastPointerX = 0;
+
+  cameraCanvas.addEventListener("contextmenu", event => {
+    event.preventDefault();
+  });
+
+  cameraCanvas.addEventListener("pointerdown", event => {
+    if (!playerMode || event.button !== 2) return;
+
+    rotatingCamera = true;
+    lastPointerX = event.clientX;
+    cameraCanvas.setPointerCapture(event.pointerId);
+  });
+
+  cameraCanvas.addEventListener("pointermove", event => {
+    if (!rotatingCamera) return;
+
+    const movementX = event.clientX - lastPointerX;
+    lastPointerX = event.clientX;
+
+    cameraYaw -= movementX * 0.006;
+  });
+
+  function stopCameraRotation() {
+    rotatingCamera = false;
+  }
+
+  cameraCanvas.addEventListener("pointerup", stopCameraRotation);
+  cameraCanvas.addEventListener("pointercancel", stopCameraRotation);
+
+  // ZOOM
+  cameraCanvas.addEventListener("wheel", event => {
+    if (!playerMode) return;
+
+    event.preventDefault();
+
+    cameraDistance += event.deltaY * 0.5;
+
+    cameraDistance = THREE.MathUtils.clamp(
+      cameraDistance,
+      180,
+      1100
+    );
+  }, { passive: false });
 
   const keys = Object.create(null);
   const clock = new THREE.Clock();
@@ -98,20 +151,16 @@ export function setupPlayer(scene, camera) {
   // MAP BOUNDARIES
   const MAP_HALF_WIDTH = 6000;
   const MAP_HALF_DEPTH = 3375;
-
-  // PLAYER COLLISION SIZE
   const PLAYER_RADIUS = 30;
 
-  const playerBox = new THREE.Box3();
   const obstacleBox = new THREE.Box3();
 
   function setStatus(message) {
     if (status) status.textContent = message;
   }
 
-  // CHECK COLLISION WITH EDITOR OBJECTS
+  // COLLISION
   function canMoveTo(nextX, nextZ) {
-    // Keep player inside map
     if (
       nextX < -MAP_HALF_WIDTH + PLAYER_RADIUS ||
       nextX > MAP_HALF_WIDTH - PLAYER_RADIUS ||
@@ -121,7 +170,6 @@ export function setupPlayer(scene, camera) {
       return false;
     }
 
-    // Only collide with objects created by the editor
     for (const object of scene.children) {
       if (!object.userData || !object.userData.kind) continue;
 
@@ -132,10 +180,12 @@ export function setupPlayer(scene, camera) {
       const minZ = obstacleBox.min.z - PLAYER_RADIUS;
       const maxZ = obstacleBox.max.z + PLAYER_RADIUS;
 
-      const insideX = nextX > minX && nextX < maxX;
-      const insideZ = nextZ > minZ && nextZ < maxZ;
-
-      if (insideX && insideZ) {
+      if (
+        nextX > minX &&
+        nextX < maxX &&
+        nextZ > minZ &&
+        nextZ < maxZ
+      ) {
         return false;
       }
     }
@@ -143,7 +193,7 @@ export function setupPlayer(scene, camera) {
     return true;
   }
 
-  // PLAYER MODE
+  // PLAYER MODE BUTTON
   button.addEventListener("click", () => {
     playerMode = !playerMode;
 
@@ -153,10 +203,15 @@ export function setupPlayer(scene, camera) {
 
     if (playerMode) {
       document.getElementById("selectMode")?.click();
-      setStatus("WASD = Move | Shift = Run | Collision ON");
+
+      setStatus(
+        "WASD Move | Shift Run | Right Mouse Rotate | Wheel Zoom"
+      );
     } else {
       camera.position.copy(oldCameraPosition);
       camera.lookAt(oldCameraTarget);
+
+      rotatingCamera = false;
 
       setStatus("Player OFF: Map Editor ready.");
 
@@ -182,8 +237,12 @@ export function setupPlayer(scene, camera) {
     const key = event.key.toLowerCase();
 
     if (
-      ["w", "a", "s", "d", "arrowup", "arrowdown",
-       "arrowleft", "arrowright", "shift"].includes(key)
+      [
+        "w", "a", "s", "d",
+        "arrowup", "arrowdown",
+        "arrowleft", "arrowright",
+        "shift"
+      ].includes(key)
     ) {
       event.preventDefault();
       keys[key] = true;
@@ -196,9 +255,10 @@ export function setupPlayer(scene, camera) {
 
   window.addEventListener("blur", () => {
     Object.keys(keys).forEach(key => delete keys[key]);
+    rotatingCamera = false;
   });
 
-  // MOVEMENT + COLLISION + WALKING ANIMATION
+  // PLAYER MOVEMENT
   function animatePlayer(delta) {
     const forward = keys.w || keys.arrowup;
     const backward = keys.s || keys.arrowdown;
@@ -220,7 +280,6 @@ export function setupPlayer(scene, camera) {
       const nextX = player.position.x + direction.x * distance;
       const nextZ = player.position.z + direction.z * distance;
 
-      // Separate X and Z checks allow sliding along obstacles
       if (canMoveTo(nextX, player.position.z)) {
         player.position.x = nextX;
       }
@@ -253,12 +312,15 @@ export function setupPlayer(scene, camera) {
     }
   }
 
-  // SMOOTH CAMERA FOLLOW
+  // CAMERA FOLLOW + ROTATION
   function updateCamera(delta) {
+    const offsetX = Math.sin(cameraYaw) * cameraDistance;
+    const offsetZ = Math.cos(cameraYaw) * cameraDistance;
+
     desiredCameraPosition.set(
-      player.position.x + cameraOffset.x,
-      player.position.y + cameraOffset.y,
-      player.position.z + cameraOffset.z
+      player.position.x + offsetX,
+      player.position.y + cameraHeight,
+      player.position.z + offsetZ
     );
 
     camera.position.lerp(
