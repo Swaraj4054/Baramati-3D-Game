@@ -9,7 +9,7 @@ export function createRoadMap(THREE, scene, onStatus = () => {}) {
       const loader = new THREE.TextureLoader();
 
       loader.load(
-        "./baramati-map.webp",
+        "./Gemini_Generated_Image_cad98d3342762b59.png",
 
         (texture) => {
 
