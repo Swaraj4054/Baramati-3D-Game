@@ -154,8 +154,8 @@ export function setupPlayer(scene, camera) {
   let walkTime = 0;
 
   // MAP BOUNDARIES
-  const MAP_HALF_WIDTH = 6000;
-  const MAP_HALF_DEPTH = 3375;
+  const MAP_HALF_WIDTH = 9000;
+  const MAP_HALF_DEPTH = 5062.5;
   const PLAYER_RADIUS = 30;
 
   const obstacleBox = new THREE.Box3();
