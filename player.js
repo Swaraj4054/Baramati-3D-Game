@@ -99,48 +99,50 @@ export function setupPlayer(scene, camera) {
   let rotatingCamera = false;
   let lastPointerX = 0;
 
-  cameraCanvas.addEventListener("contextmenu", event => {
-    event.preventDefault();
-  });
+  if (cameraCanvas) {
+    cameraCanvas.addEventListener("contextmenu", event => {
+      event.preventDefault();
+    });
 
-  cameraCanvas.addEventListener("pointerdown", event => {
-    if (!playerMode || event.button !== 2) return;
+    cameraCanvas.addEventListener("pointerdown", event => {
+      if (!playerMode || event.button !== 2) return;
 
-    rotatingCamera = true;
-    lastPointerX = event.clientX;
-    cameraCanvas.setPointerCapture(event.pointerId);
-  });
+      rotatingCamera = true;
+      lastPointerX = event.clientX;
+      cameraCanvas.setPointerCapture(event.pointerId);
+    });
 
-  cameraCanvas.addEventListener("pointermove", event => {
-    if (!rotatingCamera) return;
+    cameraCanvas.addEventListener("pointermove", event => {
+      if (!rotatingCamera) return;
 
-    const movementX = event.clientX - lastPointerX;
-    lastPointerX = event.clientX;
+      const movementX = event.clientX - lastPointerX;
+      lastPointerX = event.clientX;
 
-    cameraYaw -= movementX * 0.006;
-  });
+      cameraYaw -= movementX * 0.006;
+    });
 
-  function stopCameraRotation() {
-    rotatingCamera = false;
+    cameraCanvas.addEventListener("pointerup", () => {
+      rotatingCamera = false;
+    });
+
+    cameraCanvas.addEventListener("pointercancel", () => {
+      rotatingCamera = false;
+    });
+
+    // ZOOM
+    cameraCanvas.addEventListener("wheel", event => {
+      if (!playerMode) return;
+
+      event.preventDefault();
+      cameraDistance += event.deltaY * 0.5;
+
+      cameraDistance = THREE.MathUtils.clamp(
+        cameraDistance,
+        180,
+        1100
+      );
+    }, { passive: false });
   }
-
-  cameraCanvas.addEventListener("pointerup", stopCameraRotation);
-  cameraCanvas.addEventListener("pointercancel", stopCameraRotation);
-
-  // ZOOM
-  cameraCanvas.addEventListener("wheel", event => {
-    if (!playerMode) return;
-
-    event.preventDefault();
-
-    cameraDistance += event.deltaY * 0.5;
-
-    cameraDistance = THREE.MathUtils.clamp(
-      cameraDistance,
-      180,
-      1100
-    );
-  }, { passive: false });
 
   const keys = Object.create(null);
   const clock = new THREE.Clock();
@@ -205,7 +207,7 @@ export function setupPlayer(scene, camera) {
       document.getElementById("selectMode")?.click();
 
       setStatus(
-        "WASD Move | Shift Run | Right Mouse Rotate | Wheel Zoom"
+        "W/S Move | A/D Turn | Shift Run | Right Mouse Rotate | Wheel Zoom"
       );
     } else {
       camera.position.copy(oldCameraPosition);
@@ -258,27 +260,39 @@ export function setupPlayer(scene, camera) {
     rotatingCamera = false;
   });
 
-  // PLAYER MOVEMENT
+  // PLAYER MOVEMENT AND TURNING
   function animatePlayer(delta) {
     const forward = keys.w || keys.arrowup;
     const backward = keys.s || keys.arrowdown;
+
     const left = keys.a || keys.arrowleft;
     const right = keys.d || keys.arrowright;
 
-    const moving = forward || backward || left || right;
+    // LEFT-RIGHT TURNING
+    const turnSpeed = 2.5;
+
+    if (left) {
+      player.rotation.y += turnSpeed * delta;
+    }
+
+    if (right) {
+      player.rotation.y -= turnSpeed * delta;
+    }
+
+    // FORWARD-BACKWARD MOVEMENT
+    const moving = forward || backward;
 
     if (moving) {
-      const direction = new THREE.Vector3(
-        (right ? 1 : 0) - (left ? 1 : 0),
-        0,
-        (backward ? 1 : 0) - (forward ? 1 : 0)
-      ).normalize();
+      const direction = forward ? 1 : -1;
 
       const speed = keys.shift ? 620 : 330;
-      const distance = speed * delta;
+      const distance = speed * delta * direction;
 
-      const nextX = player.position.x + direction.x * distance;
-      const nextZ = player.position.z + direction.z * distance;
+      const nextX =
+        player.position.x + Math.sin(player.rotation.y) * distance;
+
+      const nextZ =
+        player.position.z + Math.cos(player.rotation.y) * distance;
 
       if (canMoveTo(nextX, player.position.z)) {
         player.position.x = nextX;
@@ -300,15 +314,18 @@ export function setupPlayer(scene, camera) {
       player.position.y =
         -4 + Math.abs(Math.sin(walkTime * 2)) * 3;
 
-      player.rotation.y = Math.atan2(direction.x, direction.z);
-
     } else {
       leftLeg.rotation.x = THREE.MathUtils.damp(leftLeg.rotation.x, 0, 10, delta);
       rightLeg.rotation.x = THREE.MathUtils.damp(rightLeg.rotation.x, 0, 10, delta);
       leftArm.rotation.x = THREE.MathUtils.damp(leftArm.rotation.x, 0, 10, delta);
       rightArm.rotation.x = THREE.MathUtils.damp(rightArm.rotation.x, 0, 10, delta);
 
-      player.position.y = THREE.MathUtils.damp(player.position.y, -4, 10, delta);
+      player.position.y = THREE.MathUtils.damp(
+        player.position.y,
+        -4,
+        10,
+        delta
+      );
     }
   }
 
