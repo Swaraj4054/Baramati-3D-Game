@@ -7,120 +7,300 @@
 <title>Baramati 3D AI Editor</title>
 
 <style>
-*{box-sizing:border-box}
-body{margin:0;overflow:hidden;font-family:Arial;background:#18212b}
-#game{position:fixed;inset:0}
-#game canvas{display:block}
-#panel{
- position:fixed;top:12px;left:12px;width:310px;
- max-height:calc(100vh - 24px);overflow:auto;z-index:5;
- padding:15px;color:white;background:#101820ed;
- border:1px solid #ffffff30;border-radius:12px
+* {
+  box-sizing: border-box;
 }
-h2{color:#ffc52b;margin:0 0 8px}
-p{font-size:13px;color:#b9c8d5}
-input,select,button{
- width:100%;padding:11px;margin:5px 0;border:0;
- border-radius:7px;font-size:14px
+
+body {
+  margin: 0;
+  overflow: hidden;
+  font-family: Arial, sans-serif;
+  background: #18212b;
 }
-input,select{background:#263746;color:white;border:1px solid #526477}
-button{background:#ffc52b;color:#17212b;font-weight:bold;cursor:pointer}
-button.secondary{background:#34495e;color:white}
-button.road{background:#22b573;color:white}
-button.danger{background:#c62828;color:white}
-#status{color:#9ee7a7;min-height:20px}
-#help{
- position:fixed;bottom:12px;left:50%;
- transform:translateX(-50%);background:#101820e8;
- color:white;padding:10px 14px;border-radius:8px;
- font-size:12px;z-index:4
+
+#game {
+  position: fixed;
+  inset: 0;
 }
-#selected{font-size:12px;color:#ffd66b}
-@media(max-width:600px){
- #panel{width:260px}
- #help{display:none}
+
+#game canvas {
+  display: block;
+}
+
+#panel {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  width: 310px;
+  max-height: calc(100vh - 24px);
+  overflow: auto;
+  z-index: 5;
+  padding: 15px;
+  color: white;
+  background: #101820ed;
+  border: 1px solid #ffffff30;
+  border-radius: 12px;
+}
+
+h2 {
+  color: #ffc52b;
+  margin: 0 0 8px;
+}
+
+p {
+  font-size: 13px;
+  color: #b9c8d5;
+}
+
+input, select, button {
+  width: 100%;
+  padding: 11px;
+  margin: 5px 0;
+  border: 0;
+  border-radius: 7px;
+  font-size: 14px;
+}
+
+input, select {
+  background: #263746;
+  color: white;
+  border: 1px solid #526477;
+}
+
+button {
+  background: #ffc52b;
+  color: #17212b;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+button.secondary {
+  background: #34495e;
+  color: white;
+}
+
+button.road {
+  background: #22b573;
+  color: white;
+}
+
+button.danger {
+  background: #c62828;
+  color: white;
+}
+
+#status {
+  color: #9ee7a7;
+  min-height: 20px;
+}
+
+#help {
+  position: fixed;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #101820e8;
+  color: white;
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 12px;
+  z-index: 4;
+}
+
+#selected {
+  font-size: 12px;
+  color: #ffd66b;
+}
+
+.setting-label {
+  display: block;
+  margin-top: 10px;
+  font-size: 13px;
+  color: #e5edf5;
+}
+
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 8px 0;
+  font-size: 13px;
+}
+
+.checkbox-row input {
+  width: auto;
+  margin: 0;
+}
+
+@media(max-width:600px) {
+  #panel {
+    width: 260px;
+  }
+
+  #help {
+    display: none;
+  }
 }
 </style>
 
 <script type="importmap">
 {
- "imports":{
-  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
- }
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+  }
 }
 </script>
 </head>
 
 <body>
+
 <div id="game"></div>
 
 <div id="panel">
- <h2>BARAMATI AI EDITOR</h2>
- <p>3D Map + AI Road Generator</p>
 
- <div id="status">Editor starting...</div>
+  <h2>BARAMATI AI EDITOR</h2>
+  <p>3D Map + AI Road Generator</p>
 
- <hr>
+  <div id="status">Editor starting...</div>
 
- <b>AI Command</b>
- <input id="command" placeholder="Example: hospital banao">
- <button id="send">Run Command</button>
- <button id="voice" class="secondary">🎙 Start Voice Command</button>
+  <hr>
 
- <hr>
+  <b>AI Command</b>
 
- <b>AI Road Generator</b>
- <p>Start दबाकर मैप पर road के points क्लिक करो।</p>
+  <input id="command" placeholder="Example: hospital banao">
 
- <label for="roadWidth">Road Width (meters)</label>
+  <button id="send">Run Command</button>
 
-<input id="roadWidth" type="number" value="100" min="20" max="300">
+  <button id="voice" class="secondary">
+    🎙 Start Voice Command
+  </button>
 
+  <hr>
 
- <button id="startRoad" class="road">＋ Start Road</button>
- <button id="undoRoadPoint" class="secondary">↶ Undo Point</button>
- <button id="finishRoad" class="road">✓ Finish Road</button>
- <button id="cancelRoad" class="danger">✕ Cancel Road</button>
+  <b>Custom 3D Road Generator</b>
 
- <p id="roadInfo">Road Points: 0</p>
+  <p>
+    Start दबाकर मैप पर road के points क्लिक करो।
+  </p>
 
- <hr>
+  <label class="setting-label" for="roadWidth">
+    Road Width (map units)
+  </label>
 
- <b>Mouse Editor</b>
- <p>Object चुनो और map पर click करो।</p>
+  <input
+    id="roadWidth"
+    type="number"
+    value="100"
+    min="20"
+    max="300"
+  >
 
- <select id="objectType">
-  <option value="building">Building</option>
-  <option value="house">House</option>
-  <option value="hospital">Hospital</option>
-  <option value="shop">Shop</option>
-  <option value="tree">Tree</option>
-  <option value="light">Street Light</option>
- </select>
+  <label class="setting-label" for="roadLanes">
+    Number of Lanes
+  </label>
 
- <button id="placeMode">Enable Placement</button>
- <button id="selectMode" class="secondary">Select Mode</button>
- <button id="playerMode">🎮 Player Mode: OFF</button>
+  <input
+    id="roadLanes"
+    type="number"
+    value="2"
+    min="1"
+    max="8"
+  >
 
- <div id="selected">Selected: Nothing</div>
+  <label class="checkbox-row">
+    <input
+      id="roadDivider"
+      type="checkbox"
+      checked
+    >
+    Centre Divider ON
+  </label>
 
- <hr>
+  <label class="setting-label" for="roadTraffic">
+    Traffic Direction
+  </label>
 
- <button id="save">Save Map</button>
- <button id="undo" class="secondary">Undo</button>
- <button id="redo" class="secondary">Redo</button>
+  <select id="roadTraffic">
+    <option value="both">Both Directions</option>
+    <option value="one">One Direction</option>
+  </select>
 
- <button id="deleteObject" class="danger">
- 🗑️ Delete Selected Object
- </button>
+  <button id="startRoad" class="road">
+    ＋ Start Road
+  </button>
 
- <p>Tip: "hospital banao", "tree lagao"</p>
+  <button id="undoRoadPoint" class="secondary">
+    ↶ Undo Point
+  </button>
+
+  <button id="finishRoad" class="road">
+    ✓ Finish Road
+  </button>
+
+  <button id="cancelRoad" class="danger">
+    ✕ Cancel Road
+  </button>
+
+  <p id="roadInfo">Road Points: 0</p>
+
+  <hr>
+
+  <b>Mouse Editor</b>
+
+  <p>Object चुनो और map पर click करो।</p>
+
+  <select id="objectType">
+    <option value="building">Building</option>
+    <option value="house">House</option>
+    <option value="hospital">Hospital</option>
+    <option value="shop">Shop</option>
+    <option value="tree">Tree</option>
+    <option value="light">Street Light</option>
+  </select>
+
+  <button id="placeMode">
+    Enable Placement
+  </button>
+
+  <button id="selectMode" class="secondary">
+    Select Mode
+  </button>
+
+  <button id="playerMode">
+    🎮 Player Mode: OFF
+  </button>
+
+  <div id="selected">
+    Selected: Nothing
+  </div>
+
+  <hr>
+
+  <button id="save">
+    Save Map
+  </button>
+
+  <button id="undo" class="secondary">
+    Undo
+  </button>
+
+  <button id="redo" class="secondary">
+    Redo
+  </button>
+
+  <button id="deleteObject" class="danger">
+    🗑️ Delete Selected Object
+  </button>
+
+  <p>Tip: "hospital banao", "tree lagao"</p>
+
 </div>
 
 <div id="help">
- Start Road दबाकर मैप पर road points डालो।
+  Start Road दबाकर मैप पर road points डालो।
 </div>
 
 <script type="module" src="./main.js"></script>
+
 </body>
 </html>
