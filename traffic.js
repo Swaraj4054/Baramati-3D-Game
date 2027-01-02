@@ -521,21 +521,12 @@ function getPedestrianAheadDistance(vehicle) {
   const people = vehicle.scene.children.filter(
     object =>
       object.userData &&
-      (
-        object.userData.kind === "pedestrian" ||
-        object.userData.kind === "passenger"
-      )
+      object.userData.kind === "pedestrian"
   );
-
-  const airportPeople = Array.isArray(window.airport?.people)
-    ? window.airport.people.map(p => p.mesh).filter(Boolean)
-    : [];
-
-  const allPeople = [...people, ...airportPeople];
 
   let closestAhead = Infinity;
 
-  for (const person of allPeople) {
+  for (const person of people) {
     let nearestT = 0;
     let nearestDistance = Infinity;
 
@@ -1045,99 +1036,3 @@ export function addTrafficToRoad(
       width,
       laneCount,
       trafficDirection
-    ),
-    junctions: []
-  };
-
-  roadNetwork.push(road);
-
-  for (const lane of road.lanes) {
-    addVehicle(
-      THREE,
-      scene,
-      road,
-      lane
-    );
-  }
-
-  startTrafficAnimation();
-
-  console.log(
-    "Traffic road added.",
-    roadNetwork.length
-  );
-}
-
-export function removeTrafficFromRoad(roadGroup) {
-  const road = getRoadByGroup(roadGroup);
-
-  if (!road) return;
-
-  for (const junction of [...junctionNetwork]) {
-    if (getJunctionMember(junction, road)) {
-      removeJunctionMember(junction, road);
-    }
-  }
-
-  for (const vehicle of [...activeVehicles]) {
-    if (vehicle.road === road) {
-      removeVehicle(vehicle);
-    }
-  }
-
-  const index = roadNetwork.indexOf(road);
-
-  if (index !== -1) {
-    roadNetwork.splice(index, 1);
-  }
-}
-
-export function getTrafficJunctionData() {
-  return junctionNetwork.map(junction => ({
-    id: junction.id,
-    members: junction.members.map(member => ({
-      roadIndex: roadNetwork.indexOf(member.road),
-      t: member.t
-    }))
-  }));
-}
-
-export function restoreTrafficJunction(data) {
-  if (
-    !data ||
-    !Array.isArray(data.members) ||
-    data.members.length < 2
-  ) {
-    return false;
-  }
-
-  const validMembers = data.members
-    .map(member => ({
-      road: roadNetwork[member.roadIndex],
-      t: clampT(Number(member.t))
-    }))
-    .filter(member => member.road);
-
-  if (validMembers.length < 2) return false;
-
-  const first = validMembers[0];
-  const point = first.road.curve.getPointAt(first.t);
-
-  const junction = {
-    id: data.id || `junction-${++junctionCounter}`,
-    point: point.clone(),
-    members: []
-  };
-
-  junctionNetwork.push(junction);
-
-  for (const member of validMembers) {
-    addJunctionMember(
-      junction,
-      member.road,
-      member.t
-    );
-  }
-
-  return true;
-}
