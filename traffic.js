@@ -40,7 +40,7 @@ function makeMaterial(THREE, color) {
 function makeVehicle(THREE, info) {
   const group = new THREE.Group();
   group.userData.kind = "vehicle";
-  
+
   const bodyMat = makeMaterial(THREE, info.color);
   const darkMat = makeMaterial(THREE, 0x222222);
   const glassMat = makeMaterial(THREE, 0x9ed5e8);
@@ -126,6 +126,7 @@ function laneData(width, laneCount, trafficDirection) {
   const lanes = [];
 
   const directionCount = trafficDirection === "both" ? 2 : 1;
+
   const lanesPerDirection = Math.ceil(
     laneCount / directionCount
   );
@@ -286,7 +287,6 @@ function getPedestrianAheadDistance(vehicle) {
     let nearestT = 0;
     let nearestDistance = Infinity;
 
-    // Find the closest point on this road to the pedestrian.
     for (let i = 0; i <= 100; i++) {
       const t = i / 100;
 
@@ -396,7 +396,8 @@ function getSafeSpeed(vehicle) {
   );
 }
 
-function transferVehicle(vehicle, connection) {
+// Transfer vehicle to the connected road.
+function transferVehicle(vehicle, connection, extraDistance = 0) {
   const nextRoad = connection.road;
   const oldRoad = vehicle.road;
 
@@ -415,10 +416,8 @@ function transferVehicle(vehicle, connection) {
     .getTangentAt(newEnd === 0 ? 0 : 1)
     .normalize();
 
-  const travelDirection = vehicle.direction;
-
   const travelVector = oldTangent.clone()
-    .multiplyScalar(travelDirection);
+    .multiplyScalar(vehicle.direction);
 
   const nextDirection = newTangent.dot(travelVector) >= 0
     ? (newEnd === 0 ? 1 : -1)
@@ -465,7 +464,14 @@ function transferVehicle(vehicle, connection) {
   vehicle.direction = nextDirection;
   vehicle.laneOffset = newOffset;
 
-  vehicle.t = newEnd === 0 ? 0.015 : 0.985;
+  const progress = Math.max(
+    0.002,
+    extraDistance / nextRoad.curveLength
+  );
+
+  vehicle.t = newEnd === 0
+    ? progress
+    : 1 - progress;
 
   updateVehiclePosition(vehicle);
 
@@ -501,9 +507,8 @@ function updateVehicle(vehicle, delta) {
       rate * delta
     );
 
-  let movement =
-    vehicle.currentSpeed * delta /
-    vehicle.curveLength;
+  // Movement is measured in world units.
+  let movement = vehicle.currentSpeed * delta;
 
   // Prevent the vehicle from moving past a pedestrian.
   const pedestrianDistance =
@@ -517,7 +522,7 @@ function updateVehicle(vehicle, delta) {
 
     movement = Math.min(
       movement,
-      freeSpace / vehicle.curveLength
+      freeSpace
     );
   }
 
@@ -541,12 +546,14 @@ function updateVehicle(vehicle, delta) {
 
     movement = Math.min(
       movement,
-      freeSpace / vehicle.curveLength
+      freeSpace
     );
   }
 
+  const movementT = movement / vehicle.curveLength;
+
   const nextT =
-    vehicle.t + movement * vehicle.direction;
+    vehicle.t + movementT * vehicle.direction;
 
   if (nextT > 1 || nextT < 0) {
     const end = nextT > 1 ? 1 : 0;
@@ -557,20 +564,30 @@ function updateVehicle(vehicle, delta) {
     );
 
     if (connection) {
+      const extraDistance =
+        Math.abs(nextT - end) * vehicle.curveLength;
+
       const transferred = transferVehicle(
         vehicle,
         {
           ...connection,
           fromEnd: end
-        }
+        },
+        extraDistance
       );
 
       if (transferred) return;
+
+      // Wait at the joined endpoint if the next road is blocked.
+      vehicle.t = end;
+      vehicle.currentSpeed = 0;
+
+      updateVehiclePosition(vehicle);
+      return;
     }
 
-    vehicle.mesh.userData.needsReplacement = true;
+    // No connected road at this endpoint.
     removeVehicle(vehicle);
-
     return;
   }
 
@@ -602,6 +619,7 @@ function spawnVehicles(road) {
 
     const blocked = activeVehicles.some(vehicle => {
       if (vehicle.road !== road) return false;
+
       if (vehicle.direction !== lane.direction) {
         return false;
       }
