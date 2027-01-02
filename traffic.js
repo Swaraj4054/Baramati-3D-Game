@@ -1121,4 +1121,23 @@ export function restoreTrafficJunction(data) {
   if (validMembers.length < 2) return false;
 
   const first = validMembers[0];
-  const point = first.road.curve.getPointAt(
+  const point = first.road.curve.getPointAt(first.t);
+
+  const junction = {
+    id: data.id || `junction-${++junctionCounter}`,
+    point: point.clone(),
+    members: []
+  };
+
+  junctionNetwork.push(junction);
+
+  for (const member of validMembers) {
+    addJunctionMember(
+      junction,
+      member.road,
+      member.t
+    );
+  }
+
+  return true;
+}
