@@ -1374,21 +1374,65 @@ roadJoinFloatingButton.onclick = () => {
           finishRoad();
         });
 
-        if (Array.isArray(data.joins)) {
-          data.joins.forEach(savedJoin => {
-            const roadA = generatedRoads[savedJoin.roadA];
-            const roadB = generatedRoads[savedJoin.roadB];
+     if (Array.isArray(data.junctions)) {
+  data.junctions.forEach(savedJunction => {
+    const members = (savedJunction.members || [])
+      .map(member => {
+        const road = generatedRoads[member.roadIndex];
 
-            if (!roadA || !roadB) return;
-
-            const result = joinTrafficRoads(roadA, roadB);
-
-            if (result.success) {
-              makeJoinSurface(roadA, roadB, result);
-            }
-          });
+        if (!road || !Number.isFinite(Number(member.t))) {
+          return null;
         }
-      }
+
+        const points = road.userData.roadPoints.map(
+          point => new THREE.Vector3(...point)
+        );
+
+        const curve = createRoadCurve(points);
+        const t = Math.max(0, Math.min(1, Number(member.t)));
+
+        return {
+          road,
+          t,
+          point: curve.getPointAt(t)
+        };
+      })
+      .filter(Boolean);
+
+    if (members.length < 2) return;
+
+    if (!restoreTrafficJunction(savedJunction)) return;
+
+    const anchor = members[0];
+
+    for (let i = 1; i < members.length; i++) {
+      const other = members[i];
+
+      makeJoinSurface(anchor.road, other.road, {
+        pointA: anchor.point,
+        pointB: other.point,
+        tA: anchor.t,
+        tB: other.t
+      });
+    }
+  });
+
+} else if (Array.isArray(data.joins)) {
+
+  // Purane saved maps ke liye compatibility
+  data.joins.forEach(savedJoin => {
+    const roadA = generatedRoads[savedJoin.roadA];
+    const roadB = generatedRoads[savedJoin.roadB];
+
+    if (!roadA || !roadB) return;
+
+    const result = joinTrafficRoads(roadA, roadB);
+
+    if (result.success) {
+      makeJoinSurface(roadA, roadB, result);
+    }
+  });
+}
 
       roadPoints = [];
       roadMode = false;
