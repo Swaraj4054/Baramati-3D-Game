@@ -78,6 +78,71 @@ export function setupEditor(THREE, scene, camera, renderer) {
     redoStack = [];
   }
 
+  function makeAirportGroup() {
+    const airport = new THREE.Group();
+
+    const apron = new THREE.Mesh(
+      new THREE.BoxGeometry(520, 4, 320),
+      new THREE.MeshStandardMaterial({ color: 0x3b4148, roughness: 0.9 })
+    );
+    apron.position.set(0, 2, 0);
+    airport.add(apron);
+
+    const runway = new THREE.Mesh(
+      new THREE.BoxGeometry(1100, 5, 72),
+      new THREE.MeshStandardMaterial({ color: 0x24282d, roughness: 0.88 })
+    );
+    runway.position.set(220, 2.6, -155);
+    airport.add(runway);
+
+    const terminal = new THREE.Mesh(
+      new THREE.BoxGeometry(280, 56, 95),
+      new THREE.MeshStandardMaterial({ color: 0xe6ecf2, roughness: 0.5 })
+    );
+    terminal.position.set(-85, 30, 35);
+    airport.add(terminal);
+
+    const concourseGlass = new THREE.Mesh(
+      new THREE.BoxGeometry(268, 22, 100),
+      new THREE.MeshStandardMaterial({
+        color: 0x58a6d8,
+        transparent: true,
+        opacity: 0.72,
+        roughness: 0.15
+      })
+    );
+    concourseGlass.position.set(-85, 22, 35);
+    airport.add(concourseGlass);
+
+    const towerShaft = new THREE.Mesh(
+      new THREE.CylinderGeometry(16, 24, 150, 12),
+      new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.65 })
+    );
+    towerShaft.position.set(125, 77, 55);
+    airport.add(towerShaft);
+
+    const towerCab = new THREE.Mesh(
+      new THREE.CylinderGeometry(30, 24, 28, 12),
+      new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.82,
+        roughness: 0.15
+      })
+    );
+    towerCab.position.set(125, 162, 55);
+    airport.add(towerCab);
+
+    // Interior entry anchor metadata for player/NPC walk systems
+    airport.userData.interiorEntryLocal = [ -85, 4, 35 ];
+    airport.userData.walkableBoundsLocal = {
+      min: [ -225, 0, -12 ],
+      max: [ 55, 56, 82 ]
+    };
+
+    return airport;
+  }
+
   function makeObject(type, position) {
     const group = new THREE.Group();
     group.userData.kind = type;
@@ -88,10 +153,14 @@ export function setupEditor(THREE, scene, camera, renderer) {
       hospital: 0xffffff,
       shop: 0x4b9bd0,
       tree: 0x258447,
-      light: 0xf5d76e
+      light: 0xf5d76e,
+      airport: 0xe6ecf2
     };
 
-    if (type === "tree") {
+    if (type === "airport") {
+      const airportMesh = makeAirportGroup();
+      group.add(airportMesh);
+    } else if (type === "tree") {
       const trunk = new THREE.Mesh(
         new THREE.CylinderGeometry(12, 16, 65, 8),
         new THREE.MeshStandardMaterial({ color: 0x76502e })
@@ -1004,7 +1073,7 @@ junctions: getTrafficJunctionData()
     if (placing) {
       saveHistory();
 
-      const obj = makeObject(objectType.value, point);
+      const obj = makeObject(objectType ? objectType.value : "airport", point);
       selectedRoad = null;
       updateFloatingJoinButton(null);
       selectObject(obj);
@@ -1336,6 +1405,7 @@ roadJoinFloatingButton.onclick = () => {
     }
 
     const types = [
+      ["airport", ["airport", "एयरपोर्ट", "hawai adda"]],
       ["hospital", ["hospital", "हॉस्पिटल"]],
       ["house", ["house", "ghar", "घर"]],
       ["shop", ["shop", "dukan", "दुकान"]],
@@ -1349,278 +1419,20 @@ roadJoinFloatingButton.onclick = () => {
     );
 
     if (match) {
-      objectType.value = match[0];
+      if (objectType) objectType.value = match[0];
       placing = true;
       roadMode = false;
       say(match[0] + " selected. Now click on the map.");
       return;
     }
-
-    say("Command supported nahi hai. Object ka naam likho.");
   }
 
-  function restore(snapshot) {
-    objects.forEach(obj => scene.remove(obj));
-    objects.length = 0;
-
-    selectObject(null);
-
-    snapshot.forEach(item => {
-      const obj = makeObject(
-        item.type,
-        new THREE.Vector3(...item.position)
-      );
-
-      obj.rotation.y = item.rotation || 0;
-
-      if (item.scale) {
-        obj.scale.fromArray(item.scale);
+  if (command) {
+    command.addEventListener("keydown", event => {
+      if (event.key === "Enter") {
+        runCommand(command.value);
+        command.value = "";
       }
     });
   }
-
-  function loadSaved() {
-    const raw = localStorage.getItem("baramati-editor-map");
-    if (!raw) return;
-
-    try {
-      const data = JSON.parse(raw);
-
-      const savedObjects = Array.isArray(data)
-        ? data
-        : data.objects || [];
-
-      savedObjects.forEach(item => {
-        const obj = makeObject(
-          item.type,
-          new THREE.Vector3(...item.position)
-        );
-
-        obj.rotation.y = item.rotation || 0;
-
-        if (item.scale) {
-          obj.scale.fromArray(item.scale);
-        }
-      });
-
-      if (!Array.isArray(data) && Array.isArray(data.roads)) {
-        data.roads.forEach(savedRoad => {
-          if (
-            !Array.isArray(savedRoad.points) ||
-            savedRoad.points.length < 2
-          ) return;
-
-          const settings = savedRoad.settings || {};
-
-          const widthInput = document.getElementById("roadWidth");
-          const lanesInput = document.getElementById("roadLanes");
-          const dividerInput = document.getElementById("roadDivider");
-          const trafficInput = document.getElementById("roadTraffic");
-
-          if (widthInput) widthInput.value = settings.width ?? 100;
-          if (lanesInput) lanesInput.value = settings.laneCount ?? 2;
-          if (dividerInput) {
-            dividerInput.checked = settings.hasDivider ?? true;
-          }
-
-          if (trafficInput) {
-            trafficInput.value = settings.trafficDirection || "both";
-          }
-
-          roadPoints = savedRoad.points.map(
-            point => new THREE.Vector3(...point)
-          );
-
-                 finishRoad();
-        });
-      }
-
-      if (Array.isArray(data.junctions)) {
-  data.junctions.forEach(savedJunction => {
-    const members = (savedJunction.members || [])
-      .map(member => {
-        const road = generatedRoads[member.roadIndex];
-
-        if (!road || !Number.isFinite(Number(member.t))) {
-          return null;
-        }
-
-        const points = road.userData.roadPoints.map(
-          point => new THREE.Vector3(...point)
-        );
-
-        const curve = createRoadCurve(points);
-        const t = Math.max(0, Math.min(1, Number(member.t)));
-
-        return {
-          road,
-          t,
-          point: curve.getPointAt(t)
-        };
-      })
-      .filter(Boolean);
-
-    if (members.length < 2) return;
-
-    if (!restoreTrafficJunction(savedJunction)) return;
-
-    const anchor = members[0];
-
-    for (let i = 1; i < members.length; i++) {
-      const other = members[i];
-
-    makeJoinSurface(anchor.road, other.road, {
-  pointA: anchor.point,
-  pointB: other.point,
-  tA: anchor.t,
-  tB: other.t,
-  junctionId: savedJunction.id
-});
-    }
-  });
-
-} else if (Array.isArray(data.joins)) {
-
-  // Purane saved maps ke liye compatibility
-  data.joins.forEach(savedJoin => {
-    const roadA = generatedRoads[savedJoin.roadA];
-    const roadB = generatedRoads[savedJoin.roadB];
-
-    if (!roadA || !roadB) return;
-
-    const result = joinTrafficRoads(roadA, roadB);
-
-    if (result.success) {
-      makeJoinSurface(roadA, roadB, result);
-    }
-  });
-}
-
-      roadPoints = [];
-      roadMode = false;
-      clearRoadMarkers();
-      updateRoadInfo();
-
-      say("Saved map and roads successfully restored!");
-
-    } catch (error) {
-      console.error(error);
-      say("Saved map could not be loaded.");
-    }
-  }
-
-  document.getElementById("send").onclick = () => {
-    runCommand(command.value);
-    command.value = "";
-  };
-
-  command.addEventListener("keydown", event => {
-    if (event.key === "Enter") {
-      runCommand(command.value);
-      command.value = "";
-    }
-  });
-
-  document.getElementById("startRoad").onclick = () => {
-    placing = false;
-    roadMode = true;
-    roadPoints = [];
-    clearRoadMarkers();
-    updateRoadInfo();
-    say("Road mode ON. Left-click map to add road points.");
-  };
-
-  document.getElementById("undoRoadPoint").onclick = undoRoadPoint;
-  document.getElementById("finishRoad").onclick = finishRoad;
-  document.getElementById("cancelRoad").onclick = cancelRoad;
-
-  document.getElementById("placeMode").onclick = () => {
-    roadMode = false;
-    placing = true;
-    say("Placement enabled. Left-click the map.");
-  };
-
-  document.getElementById("selectMode").onclick = () => {
-    roadMode = false;
-    placing = false;
-    say("Select mode enabled.");
-  };
-
-  document.getElementById("save").onclick = saveMap;
-
-  document.getElementById("undo").onclick = () => {
-    if (!undoStack.length) {
-      say("Nothing to undo.");
-      return;
-    }
-
-    redoStack.push(snapshotObjects());
-    restore(undoStack.pop());
-    say("Undo complete.");
-  };
-
-  document.getElementById("redo").onclick = () => {
-    if (!redoStack.length) {
-      say("Nothing to redo.");
-      return;
-    }
-
-    undoStack.push(snapshotObjects());
-    restore(redoStack.pop());
-    say("Redo complete.");
-  };
-
-  const SpeechRecognition =
-    window.SpeechRecognition || window.webkitSpeechRecognition;
-
-  const voiceButton = document.getElementById("voice");
-
-  if (SpeechRecognition && voiceButton) {
-    const recognition = new SpeechRecognition();
-
-    recognition.lang = "hi-IN";
-    recognition.continuous = false;
-    recognition.interimResults = false;
-
-    voiceButton.onclick = () => {
-      recognition.start();
-      say("Listening...");
-    };
-
-    recognition.onresult = event => {
-      const spoken = event.results[0][0].transcript;
-      command.value = spoken;
-      runCommand(spoken);
-    };
-
-    recognition.onerror = () => {
-      say("Voice recognition error. Try again.");
-    };
-
-  } else if (voiceButton) {
-    voiceButton.disabled = true;
-    voiceButton.textContent = "Voice not supported in this browser";
-  }
-
-  loadSaved();
-
-  say("Baramati Editor ready. Right-click + drag to pan map.");
-
-  return {
-    runCommand,
-    saveMap,
-    rotateSelected,
-    resizeSelected,
-    deleteSelected,
-    startRoad: () => {
-      placing = false;
-      roadMode = true;
-      roadPoints = [];
-      clearRoadMarkers();
-      updateRoadInfo();
-    },
-    finishRoad,
-    cancelRoad,
-    undoRoadPoint
-  };
 }
