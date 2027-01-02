@@ -38,10 +38,14 @@ const roadMap = createRoadMap(THREE, scene, message => {
 
 const airport = new AirportController(scene, {
   origin: { lat: 18.151, lng: 74.577 }, // Baramati reference
-  scale: 1,
+  scale: 12, // Map scale (18000 units) ke hisaab se starting size
 });
-airport.setWorldPosition(0, 0, 0);
+airport.setWorldPosition(7200, 3, -4680);
+airport.setRotationY(-0.55);
 airport.spawnPassengers(20);
+
+// Browser console (F12) se live move/scale/rotate karne ke liye
+window.airport = airport;
 
 const clock = new THREE.Clock();
 let airportModelLoaded = false;
@@ -51,7 +55,16 @@ const AIRPORT_GLB_URL = "./assets/models/airport.glb";
 
 async function start() {
   try {
-    await roadMap.load();
+    const mapData = await roadMap.load();
+
+    // Agar buildings.js ne airportAnchor diya hai to exact top-right map zone par shift karein
+    if (mapData?.airportAnchor) {
+      airport.setWorldPosition(
+        mapData.airportAnchor.x,
+        mapData.airportAnchor.y,
+        mapData.airportAnchor.z
+      );
+    }
 
     // Agar GLB file abhi repo mein nahi hai to game crash na ho
     try {
