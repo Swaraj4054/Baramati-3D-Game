@@ -1,22 +1,25 @@
 
 const activeVehicles = [];
 let animationStarted = false;
-let previousTime = 0;
+let lastTime = 0;
 
-const vehicleTypes = [
-  "car", "car", "bike", "scooter",
-  "auto", "bus", "truck", "tempo",
-  "tractor", "cycle", "ambulance", "police",
-  "fire", "schoolbus"
+const VEHICLE_TYPES = [
+  { type: "car", color: 0xe53935, speed: 150 },
+  { type: "car", color: 0x1976d2, speed: 145 },
+  { type: "car", color: 0xfbc02d, speed: 155 },
+  { type: "bike", color: 0x222222, speed: 190 },
+  { type: "scooter", color: 0xffffff, speed: 130 },
+  { type: "auto", color: 0x168c45, speed: 105 },
+  { type: "bus", color: 0xff9800, speed: 90 },
+  { type: "truck", color: 0x607d8b, speed: 85 },
+  { type: "tempo", color: 0x8e24aa, speed: 110 },
+  { type: "cycle", color: 0xeeeeee, speed: 65 },
+  { type: "ambulance", color: 0xffffff, speed: 175 },
+  { type: "police", color: 0xeeeeee, speed: 170 },
+  { type: "tractor", color: 0x2e7d32, speed: 70 }
 ];
 
-const carColors = [
-  0xe53935, 0xffffff, 0x1565c0,
-  0x222222, 0xffc107, 0x2e7d32,
-  0xeeeeee, 0x7b1fa2
-];
-
-function makeMaterial(THREE, color, metalness = 0) {
+function material(THREE, color, metalness = 0) {
   return new THREE.MeshStandardMaterial({
     color,
     roughness: 0.75,
@@ -24,322 +27,153 @@ function makeMaterial(THREE, color, metalness = 0) {
   });
 }
 
-function addPart(THREE, group, geometry, material, x, y, z) {
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.position.set(x, y, z);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  group.add(mesh);
-  return mesh;
-}
+function makeVehicle(THREE, vehicleInfo) {
+  const group = new THREE.Group();
+  const { type, color } = vehicleInfo;
 
-function addWheels(THREE, group, width, length, radius = 9) {
-  const wheelMaterial = makeMaterial(THREE, 0x171717);
+  const bodyMaterial = material(THREE, color);
+  const darkMaterial = material(THREE, 0x222222);
+  const glassMaterial = new THREE.MeshStandardMaterial({
+    color: 0x9ed5e8,
+    roughness: 0.25,
+    metalness: 0.1
+  });
 
-  const positions = [
-    [-width / 2, radius, -length * 0.3],
-    [width / 2, radius, -length * 0.3],
-    [-width / 2, radius, length * 0.3],
-    [width / 2, radius, length * 0.3]
+  let length = 42;
+  let width = 22;
+  let height = 15;
+
+  if (type === "bike" || type === "scooter" || type === "cycle") {
+    length = 35;
+    width = 12;
+    height = 12;
+  } else if (type === "bus") {
+    length = 75;
+    width = 27;
+    height = 35;
+  } else if (type === "truck" || type === "tractor") {
+    length = 70;
+    width = 27;
+    height = 30;
+  } else if (type === "auto" || type === "tempo") {
+    length = 42;
+    width = 24;
+    height = 23;
+  }
+
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(width, height, length),
+    bodyMaterial
+  );
+  body.position.y = height / 2 + 5;
+  group.add(body);
+
+  if (type !== "bike" && type !== "scooter" && type !== "cycle") {
+    const cabin = new THREE.Mesh(
+      new THREE.BoxGeometry(width * 0.88, height * 0.75, length * 0.42),
+      glassMaterial
+    );
+    cabin.position.set(0, height + height * 0.32, -length * 0.08);
+    group.add(cabin);
+  }
+
+  if (type === "truck" || type === "tempo") {
+    const cargo = new THREE.Mesh(
+      new THREE.BoxGeometry(width, height * 0.8, length * 0.48),
+      bodyMaterial
+    );
+    cargo.position.set(0, height * 0.9, length * 0.24);
+    group.add(cargo);
+  }
+
+  if (type === "tractor") {
+    const exhaust = new THREE.Mesh(
+      new THREE.CylinderGeometry(2, 2, 15, 8),
+      darkMaterial
+    );
+    exhaust.position.set(-width * 0.25, height + 10, -length * 0.2);
+    group.add(exhaust);
+  }
+
+  const wheelRadius = type === "bike" || type === "cycle" ? 5 : 7;
+
+  const wheelPositions = [
+    [-width / 2, wheelRadius, -length * 0.32],
+    [width / 2, wheelRadius, -length * 0.32],
+    [-width / 2, wheelRadius, length * 0.32],
+    [width / 2, wheelRadius, length * 0.32]
   ];
 
-  positions.forEach(([x, y, z]) => {
-    const wheel = addPart(
-      THREE,
-      group,
-      new THREE.CylinderGeometry(radius, radius, 7, 12),
-      wheelMaterial,
-      x, y, z
+  wheelPositions.forEach(position => {
+    const wheel = new THREE.Mesh(
+      new THREE.CylinderGeometry(
+        wheelRadius,
+        wheelRadius,
+        type === "bike" ? 4 : 5,
+        12
+      ),
+      darkMaterial
     );
 
     wheel.rotation.z = Math.PI / 2;
+    wheel.position.set(...position);
+    group.add(wheel);
   });
-}
 
-function buildVehicle(THREE, type) {
-  const group = new THREE.Group();
-
-  const color = carColors[
-    Math.floor(Math.random() * carColors.length)
-  ];
-
-  const bodyMaterial = makeMaterial(THREE, color);
-  const glassMaterial = makeMaterial(THREE, 0x9ed4e8, 0.15);
-  const black = makeMaterial(THREE, 0x171717);
-  const white = makeMaterial(THREE, 0xffffff);
-  const red = makeMaterial(THREE, 0xe00000);
-  const yellow = makeMaterial(THREE, 0xffd600);
-
-  const isLarge = [
-    "bus", "schoolbus", "truck", "fire"
-  ].includes(type);
-
-  const isBike = [
-    "bike", "scooter", "cycle"
-  ].includes(type);
-
-  const isAuto = type === "auto";
-  const isTractor = type === "tractor";
-  const isAmbulance = type === "ambulance";
-  const isPolice = type === "police";
-
-  let length = 65;
-  let width = 30;
-  let speed = 95;
-
-  if (isBike) {
-    length = 38;
-    width = 17;
-    speed = 105;
-  }
-
-  if (isAuto) {
-    length = 43;
-    width = 27;
-    speed = 85;
-  }
-
-  if (isLarge) {
-    length = type === "bus" || type === "schoolbus" ? 115 : 105;
-    width = 38;
-    speed = 65;
-  }
-
-  if (isTractor) {
-    length = 85;
-    width = 34;
-    speed = 55;
-  }
-
-  if (type === "tempo") {
-    length = 75;
-    width = 32;
-    speed = 75;
-  }
-
-  if (type === "cycle") {
-    speed = 55;
-  }
-
-  // CAR / BUS / TRUCK / TEMPO BODY
-  if (!isBike && !isAuto && !isTractor) {
-    const bodyHeight = isLarge ? 38 : 24;
-
-    addPart(
-      THREE, group,
-      new THREE.BoxGeometry(width, bodyHeight, length),
-      isAmbulance || isPolice ? white : bodyMaterial,
-      0, bodyHeight / 2 + 9, 0
+  // Front lights
+  for (const x of [-width * 0.32, width * 0.32]) {
+    const light = new THREE.Mesh(
+      new THREE.BoxGeometry(5, 4, 2),
+      new THREE.MeshBasicMaterial({ color: 0xffffcc })
     );
-
-    const cabinLength = isLarge ? length * 0.48 : length * 0.48;
-
-    addPart(
-      THREE, group,
-      new THREE.BoxGeometry(width * 0.83, bodyHeight * 0.8, cabinLength),
-      glassMaterial,
-      0, bodyHeight + 9, -length * 0.08
-    );
-
-    if (type === "truck" || type === "tempo") {
-      addPart(
-        THREE, group,
-        new THREE.BoxGeometry(width * 0.95, 34, length * 0.5),
-        bodyMaterial,
-        0, 26, length * 0.23
-      );
-    }
-
-    if (type === "bus" || type === "schoolbus") {
-      for (let i = 0; i < 5; i++) {
-        const window = addPart(
-          THREE, group,
-          new THREE.BoxGeometry(1, 16, 13),
-          glassMaterial,
-          width / 2 + 0.5,
-          32,
-          -length * 0.35 + i * 16
-        );
-        window.rotation.y = Math.PI / 2;
-      }
-    }
-
-    addWheels(
-      THREE,
-      group,
-      width * 0.88,
-      length * 0.9,
-      isLarge ? 12 : 9
-    );
-
-  } else if (isBike || isAuto) {
-    // TWO-WHEELER / AUTO
-    if (isBike) {
-      addPart(
-        THREE, group,
-        new THREE.BoxGeometry(10, 12, 27),
-        bodyMaterial,
-        0, 19, 0
-      );
-
-      addPart(
-        THREE, group,
-        new THREE.BoxGeometry(15, 8, 13),
-        black,
-        0, 29, -2
-      );
-
-      [-16, 16].forEach(z => {
-        const wheel = addPart(
-          THREE, group,
-          new THREE.CylinderGeometry(8, 8, 5, 14),
-          black,
-          0, 8, z
-        );
-        wheel.rotation.z = Math.PI / 2;
-      });
-
-      addPart(
-        THREE, group,
-        new THREE.BoxGeometry(19, 3, 3),
-        black,
-        0, 30, -13
-      );
-
-    } else {
-      addPart(
-        THREE, group,
-        new THREE.BoxGeometry(width, 27, length),
-        0x168c45 === color ? bodyMaterial : makeMaterial(THREE, 0x168c45),
-        0, 25, 0
-      );
-
-      addPart(
-        THREE, group,
-        new THREE.BoxGeometry(width * 0.8, 23, 24),
-        glassMaterial,
-        0, 48, -9
-      );
-
-      addWheels(THREE, group, width, length, 8);
-    }
+    light.position.set(x, height * 0.55 + 5, length / 2 + 1);
+    group.add(light);
   }
 
-  // TRACTOR
-  if (isTractor) {
-    addPart(
-      THREE, group,
-      new THREE.BoxGeometry(30, 28, 45),
-      makeMaterial(THREE, 0x278b35),
-      0, 25, 0
+  // Rear lights
+  for (const x of [-width * 0.32, width * 0.32]) {
+    const light = new THREE.Mesh(
+      new THREE.BoxGeometry(5, 4, 2),
+      new THREE.MeshBasicMaterial({ color: 0xff2222 })
     );
-
-    addPart(
-      THREE, group,
-      new THREE.BoxGeometry(26, 25, 24),
-      glassMaterial,
-      0, 50, -10
-    );
-
-    [-1, 1].forEach(side => {
-      const rear = addPart(
-        THREE, group,
-        new THREE.CylinderGeometry(16, 16, 9, 14),
-        black,
-        side * 19, 16, 17
-      );
-      rear.rotation.z = Math.PI / 2;
-
-      const front = addPart(
-        THREE, group,
-        new THREE.CylinderGeometry(10, 10, 8, 12),
-        black,
-        side * 18, 10, -24
-      );
-      front.rotation.z = Math.PI / 2;
-    });
+    light.position.set(x, height * 0.55 + 5, -length / 2 - 1);
+    group.add(light);
   }
-
-  // EMERGENCY LIGHTS
-  if (isAmbulance || isPolice || type === "fire") {
-    const lightColor = isPolice ? 0x1565ff : 0xe53935;
-
-    addPart(
-      THREE, group,
-      new THREE.BoxGeometry(22, 7, 9),
-      makeMaterial(THREE, lightColor, 0.1),
-      0, 55, -5
-    );
-  }
-
-  // HEADLIGHTS
-  addPart(
-    THREE, group,
-    new THREE.BoxGeometry(9, 5, 2),
-    white,
-    -width * 0.3, 18, length / 2
-  );
-
-  addPart(
-    THREE, group,
-    new THREE.BoxGeometry(9, 5, 2),
-    white,
-    width * 0.3, 18, length / 2
-  );
-
-  // TAIL LIGHTS
-  addPart(
-    THREE, group,
-    new THREE.BoxGeometry(8, 5, 2),
-    red,
-    -width * 0.3, 18, -length / 2
-  );
-
-  addPart(
-    THREE, group,
-    new THREE.BoxGeometry(8, 5, 2),
-    red,
-    width * 0.3, 18, -length / 2
-  );
 
   group.userData.vehicleType = type;
   group.userData.vehicleLength = length;
-  group.userData.vehicleWidth = width;
 
-  return { group, length, width, speed };
+  return group;
 }
 
 function startTrafficAnimation() {
   if (animationStarted) return;
 
   animationStarted = true;
+  lastTime = performance.now();
 
-  function animate(time) {
-    requestAnimationFrame(animate);
-
-    if (!previousTime) previousTime = time;
-
-    const delta = Math.min((time - previousTime) / 1000, 0.05);
-    previousTime = time;
+  function animate(now) {
+    const delta = Math.min((now - lastTime) / 1000, 0.05);
+    lastTime = now;
 
     for (const vehicle of activeVehicles) {
       vehicle.t +=
-        vehicle.direction *
-        vehicle.speed *
-        delta /
+        (vehicle.speed * delta * vehicle.direction) /
         vehicle.curveLength;
 
-      if (vehicle.t > 1) vehicle.t -= 1;
-      if (vehicle.t < 0) vehicle.t += 1;
+      if (vehicle.direction > 0 && vehicle.t > 1) {
+        vehicle.t -= 1;
+      }
+
+      if (vehicle.direction < 0 && vehicle.t < 0) {
+        vehicle.t += 1;
+      }
 
       const point = vehicle.curve.getPointAt(vehicle.t);
       const tangent = vehicle.curve.getTangentAt(vehicle.t).normalize();
 
       const side = new vehicle.THREE.Vector3()
-        .crossVectors(
-          tangent,
-          new vehicle.THREE.Vector3(0, 1, 0)
-        )
+        .crossVectors(tangent, new vehicle.THREE.Vector3(0, 1, 0))
         .normalize();
 
       const position = point.clone().addScaledVector(
@@ -347,16 +181,18 @@ function startTrafficAnimation() {
         vehicle.laneOffset
       );
 
-      vehicle.group.position.set(
-        position.x,
-        7,
-        position.z
-      );
+      vehicle.mesh.position.set(position.x, 7, position.z);
 
-      vehicle.group.rotation.y =
-        Math.atan2(tangent.x, tangent.z) +
-        (vehicle.direction < 0 ? Math.PI : 0);
+      let angle = Math.atan2(tangent.x, tangent.z);
+
+      if (vehicle.direction < 0) {
+        angle += Math.PI;
+      }
+
+      vehicle.mesh.rotation.y = angle;
     }
+
+    requestAnimationFrame(animate);
   }
 
   requestAnimationFrame(animate);
@@ -372,70 +208,69 @@ export function addTrafficToRoad(
 ) {
   const curveLength = curve.getLength();
 
-  if (curveLength < 100) return;
+  if (!Number.isFinite(curveLength) || curveLength < 100) {
+    console.warn("Traffic: Road is too short.");
+    return;
+  }
 
-  const dividerWidth = Math.min(5, width * 0.06);
+  const dividerWidth =
+    trafficDirection === "both" && laneCount >= 2
+      ? Math.min(5, width * 0.06)
+      : 0;
+
   const usableWidth = width - dividerWidth - 4;
   const laneWidth = usableWidth / laneCount;
 
   const directionCount = trafficDirection === "both" ? 2 : 1;
   const lanesPerDirection = Math.ceil(laneCount / directionCount);
 
-  const laneTypes = [
-    "car", "bike", "scooter", "auto",
-    "car", "tempo", "bus", "truck",
-    "tractor", "cycle", "ambulance",
-    "police", "fire", "schoolbus"
-  ];
-
   for (let lane = 0; lane < laneCount; lane++) {
     const laneOffset =
       -width / 2 + (lane + 0.5) * laneWidth;
 
-    const direction = trafficDirection === "both"
-      ? (lane < lanesPerDirection ? 1 : -1)
-      : 1;
+    const direction =
+      trafficDirection === "both"
+        ? (lane < lanesPerDirection ? 1 : -1)
+        : 1;
 
     const vehicleCount = Math.max(
       1,
-      Math.min(4, Math.floor(curveLength / 450))
+      Math.min(4, Math.floor(curveLength / 900))
     );
 
     for (let i = 0; i < vehicleCount; i++) {
-      const type = laneTypes[
-        (lane * 3 + i * 5) % laneTypes.length
-      ];
+      const vehicleInfo =
+        VEHICLE_TYPES[
+          (lane * 3 + i * 5) % VEHICLE_TYPES.length
+        ];
 
-      const vehicleData = buildVehicle(THREE, type);
+      const mesh = makeVehicle(THREE, vehicleInfo);
 
-      const group = vehicleData.group;
+      const startT = direction > 0
+        ? (i + 0.5) / vehicleCount
+        : 1 - (i + 0.5) / vehicleCount;
 
-      // Keep vehicles within their lane.
-      const maxOffset = Math.max(
-        0,
-        laneWidth / 2 - vehicleData.width / 2 - 3
-      );
-
-      const safeOffset = THREE.MathUtils.clamp(
-        0,
-        -maxOffset,
-        maxOffset
-      );
-
-      scene.add(group);
-
-      activeVehicles.push({
+      const vehicle = {
         THREE,
-        group,
+        mesh,
         curve,
         curveLength,
-        laneOffset: laneOffset + safeOffset,
+        laneOffset,
         direction,
-        speed: vehicleData.speed,
-        t: (i + 1) / (vehicleCount + 1)
-      });
+        speed: vehicleInfo.speed,
+        t: startT
+      };
+
+      activeVehicles.push(vehicle);
+      scene.add(mesh);
     }
   }
 
   startTrafficAnimation();
+
+  console.log(
+    "Traffic added to custom road:",
+    activeVehicles.length,
+    "vehicles"
+  );
 }
