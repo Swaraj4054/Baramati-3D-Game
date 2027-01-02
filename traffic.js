@@ -39,7 +39,8 @@ function makeMaterial(THREE, color) {
 
 function makeVehicle(THREE, info) {
   const group = new THREE.Group();
-
+  group.userData.kind = "vehicle";
+  
   const bodyMat = makeMaterial(THREE, info.color);
   const darkMat = makeMaterial(THREE, 0x222222);
   const glassMat = makeMaterial(THREE, 0x9ed5e8);
