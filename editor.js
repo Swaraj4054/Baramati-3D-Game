@@ -580,41 +580,49 @@ export function setupEditor(THREE, scene, camera, renderer) {
     updateJoinButtonLabel();
   }
 
+   function updateFloatingJoinButton(road) {
+    if (!road) {
+      roadJoinFloatingButton.style.display = "none";
+      return;
+    }
+
+    const points = road.userData.roadPoints.map(
+      p => new THREE.Vector3(...p)
+    );
+
+    const center = createRoadCurve(points).getPointAt(0.5);
+    center.y = 30;
+
+    camera.updateMatrixWorld();
+
+    const screenPosition = center.clone().project(camera);
+
+    if (
+      screenPosition.z < -1 ||
+      screenPosition.z > 1 ||
+      screenPosition.x < -1 ||
+      screenPosition.x > 1 ||
+      screenPosition.y < -1 ||
+      screenPosition.y > 1
+    ) {
+      roadJoinFloatingButton.style.display = "none";
+      return;
+    }
+
+    const rect = canvas.getBoundingClientRect();
+
+    const x = rect.left +
+      (screenPosition.x * 0.5 + 0.5) * rect.width;
+
+    const y = rect.top +
+      (-screenPosition.y * 0.5 + 0.5) * rect.height;
+
+    roadJoinFloatingButton.style.left = `${x - 55}px`;
+    roadJoinFloatingButton.style.top = `${y - 25}px`;
+    roadJoinFloatingButton.style.display = "block";
+  }
+
   function updateJoinButtonLabel() {
-    function updateFloatingJoinButton(road) {
-  if (!road) {
-    roadJoinFloatingButton.style.display = "none";
-    return;
-  }
-
-  const points = road.userData.roadPoints.map(
-    p => new THREE.Vector3(...p)
-  );
-
-  const center = createRoadCurve(points).getPointAt(0.5);
-  center.y = 30;
-
-  camera.updateMatrixWorld();
-
-  const screenPosition = center.clone().project(camera);
-
-  if (screenPosition.z < -1 || screenPosition.z > 1) {
-    roadJoinFloatingButton.style.display = "none";
-    return;
-  }
-
-  const rect = canvas.getBoundingClientRect();
-
-  const x = rect.left +
-    (screenPosition.x * 0.5 + 0.5) * rect.width;
-
-  const y = rect.top +
-    (-screenPosition.y * 0.5 + 0.5) * rect.height;
-
-  roadJoinFloatingButton.style.left = `${x - 55}px`;
-  roadJoinFloatingButton.style.top = `${y - 25}px`;
-  roadJoinFloatingButton.style.display = "block";
-}
     if (joinRoadButton) {
       joinRoadButton.textContent =
         "🔗 Join Roads (" + roadsToJoin.length + "/2)";
