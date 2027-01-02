@@ -1016,13 +1016,10 @@ export function addTrafficToRoad(
 ) {
   const curveLength = curve.getLength();
 
-  if (
-    !Number.isFinite(curveLength) ||
-    curveLength < 100
-  ) {
-    console.warn("Traffic: Road is too short.");
-    return;
-  }
+  if (!Number.isFinite(curveLength) || curveLength <= 0) {
+  console.warn("Traffic: Road has invalid length.");
+  return;
+}
 
   const road = {
     THREE,
