@@ -1,7 +1,7 @@
-
 import {
   addTrafficToRoad,
-  removeTrafficFromRoad
+  removeTrafficFromRoad,
+  joinTrafficRoads
 } from "./traffic.js";
 
 export function setupEditor(THREE, scene, camera, renderer) {
@@ -17,7 +17,9 @@ export function setupEditor(THREE, scene, camera, renderer) {
 
   const objects = [];
   const generatedRoads = [];
+  const roadJoins = [];
   let selectedRoad = null;
+  let roadsToJoin = [];
 
   let selected = null;
   let placing = false;
@@ -262,8 +264,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
     updateRoadInfo();
     say("Last road point removed.");
   }
-
-  function cancelRoad() {
+    function cancelRoad() {
     roadMode = false;
     roadPoints = [];
     clearRoadMarkers();
@@ -477,13 +478,126 @@ export function setupEditor(THREE, scene, camera, renderer) {
     return group;
   }
 
+  function makeJoinSurface(roadA, roadB, joinInfo) {
+    const pointA = joinInfo.pointA.clone();
+    const pointB = joinInfo.pointB.clone();
+
+    const pointsA = roadA.userData.roadPoints.map(
+      p => new THREE.Vector3(...p)
+    );
+    const pointsB = roadB.userData.roadPoints.map(
+      p => new THREE.Vector3(...p)
+    );
+
+    const curveA = createRoadCurve(pointsA);
+    const curveB = createRoadCurve(pointsB);
+
+    const tangentA = curveA.getTangentAt(
+      joinInfo.endA === 0 ? 0 : 1
+    ).normalize();
+
+    const tangentB = curveB.getTangentAt(
+      joinInfo.endB === 0 ? 0 : 1
+    ).normalize();
+
+    const sideA = new THREE.Vector3()
+      .crossVectors(tangentA, new THREE.Vector3(0, 1, 0))
+      .normalize();
+
+    const sideB = new THREE.Vector3()
+      .crossVectors(tangentB, new THREE.Vector3(0, 1, 0))
+      .normalize();
+
+    const halfA = roadA.userData.roadSettings.width / 2;
+    const halfB = roadB.userData.roadSettings.width / 2;
+
+    const vertices = [
+      pointA.x + sideA.x * halfA, 6.15,
+      pointA.z + sideA.z * halfA,
+
+      pointA.x - sideA.x * halfA, 6.15,
+      pointA.z - sideA.z * halfA,
+
+      pointB.x - sideB.x * halfB, 6.15,
+      pointB.z - sideB.z * halfB,
+
+      pointB.x + sideB.x * halfB, 6.15,
+      pointB.z + sideB.z * halfB
+    ];
+
+    const geometry = new THREE.BufferGeometry();
+
+    geometry.setAttribute(
+      "position",
+      new THREE.Float32BufferAttribute(vertices, 3)
+    );
+
+    geometry.setIndex([0, 1, 2, 0, 2, 3]);
+    geometry.computeVertexNormals();
+
+    const surface = new THREE.Mesh(
+      geometry,
+      new THREE.MeshStandardMaterial({
+        color: 0x292d32,
+        roughness: 1,
+        metalness: 0,
+        side: THREE.DoubleSide
+      })
+    );
+
+    surface.userData.kind = "roadJoinSurface";
+    scene.add(surface);
+
+    roadJoins.push({
+      roadA,
+      roadB,
+      surface
+    });
+
+    return surface;
+  }
+
+  function joinSelectedRoads() {
+    if (roadsToJoin.length !== 2) {
+      say("Join karne ke liye Ctrl + Click se exactly 2 roads select karo.");
+      return;
+    }
+
+    const [roadA, roadB] = roadsToJoin;
+    const result = joinTrafficRoads(roadA, roadB);
+
+    if (!result.success) {
+      say(result.message);
+      return;
+    }
+
+    makeJoinSurface(roadA, roadB, result);
+    saveMap();
+
+    roadsToJoin = [];
+    selectedRoad = roadB;
+    say("Roads joined. Beech ka gap road level par fill kar diya.");
+    updateJoinButtonLabel();
+  }
+
+  function updateJoinButtonLabel() {
+    if (joinRoadButton) {
+      joinRoadButton.textContent =
+        "🔗 Join Roads (" + roadsToJoin.length + "/2)";
+    }
+  }
+
   function saveMap() {
     const data = {
       objects: snapshotObjects(),
       roads: generatedRoads.map(road => ({
         points: road.userData.roadPoints,
         settings: road.userData.roadSettings
-      }))
+      })),
+      joins: roadJoins.map(join => ({
+        roadA: generatedRoads.indexOf(join.roadA),
+        roadB: generatedRoads.indexOf(join.roadB)
+      })).filter(join => join.roadA >= 0 && join.roadB >= 0)
     };
 
     try {
@@ -497,8 +611,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
       say("Map save failed. Browser storage may be full.");
     }
   }
-
-  function finishRoad() {
+    function finishRoad() {
     if (roadPoints.length < 2) {
       say("Road ke liye kam se kam 2 points chahiye.");
       return;
@@ -802,7 +915,27 @@ export function setupEditor(THREE, scene, camera, renderer) {
       if (road) {
         selectedRoad = road;
         selectObject(null);
-        say("Road selected. Delete Selected Road dabao.");
+
+        if (event.ctrlKey) {
+          if (!roadsToJoin.includes(road)) {
+            if (roadsToJoin.length >= 2) roadsToJoin = [];
+            roadsToJoin.push(road);
+          } else {
+            roadsToJoin = roadsToJoin.filter(item => item !== road);
+          }
+
+          updateJoinButtonLabel();
+
+          say("Join selection: " + roadsToJoin.length +
+            "/2 roads. Doosri road par Ctrl + Click karo.");
+
+        } else {
+          roadsToJoin = [road];
+          updateJoinButtonLabel();
+
+          say("Road selected. Doosri road ke liye Ctrl + Click karo, phir Join Roads dabao.");
+        }
+
         return;
       }
 
@@ -871,6 +1004,26 @@ export function setupEditor(THREE, scene, camera, renderer) {
   function deleteSelected() {
     if (selectedRoad) {
       removeTrafficFromRoad(selectedRoad);
+
+      for (let i = roadJoins.length - 1; i >= 0; i--) {
+        const join = roadJoins[i];
+
+        if (
+          join.roadA === selectedRoad ||
+          join.roadB === selectedRoad
+        ) {
+          scene.remove(join.surface);
+          join.surface.geometry.dispose();
+          join.surface.material.dispose();
+          roadJoins.splice(i, 1);
+        }
+      }
+
+      roadsToJoin = roadsToJoin.filter(
+        road => road !== selectedRoad
+      );
+
+      updateJoinButtonLabel();
       scene.remove(selectedRoad);
 
       const roadIndex = generatedRoads.indexOf(selectedRoad);
@@ -890,8 +1043,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
       say("Pehle object select karo.");
       return;
     }
-
-    saveHistory();
+        saveHistory();
     scene.remove(selected);
 
     const index = objects.indexOf(selected);
@@ -906,6 +1058,17 @@ export function setupEditor(THREE, scene, camera, renderer) {
   if (deleteButton) {
     deleteButton.onclick = deleteSelected;
   }
+
+  const joinRoadButton = document.createElement("button");
+  joinRoadButton.id = "joinRoads";
+  joinRoadButton.className = "primary";
+  joinRoadButton.textContent = "🔗 Join Roads (0/2)";
+
+  if (deleteButton) {
+    deleteButton.insertAdjacentElement("afterend", joinRoadButton);
+  }
+
+  joinRoadButton.onclick = joinSelectedRoads;
 
   const deleteRoadButton = document.createElement("button");
   deleteRoadButton.id = "deleteRoad";
@@ -1095,7 +1258,9 @@ export function setupEditor(THREE, scene, camera, renderer) {
 
           if (widthInput) widthInput.value = settings.width ?? 100;
           if (lanesInput) lanesInput.value = settings.laneCount ?? 2;
-          if (dividerInput) dividerInput.checked = settings.hasDivider ?? true;
+          if (dividerInput) {
+            dividerInput.checked = settings.hasDivider ?? true;
+          }
 
           if (trafficInput) {
             trafficInput.value = settings.trafficDirection || "both";
@@ -1107,6 +1272,21 @@ export function setupEditor(THREE, scene, camera, renderer) {
 
           finishRoad();
         });
+
+        if (Array.isArray(data.joins)) {
+          data.joins.forEach(savedJoin => {
+            const roadA = generatedRoads[savedJoin.roadA];
+            const roadB = generatedRoads[savedJoin.roadB];
+
+            if (!roadA || !roadB) return;
+
+            const result = joinTrafficRoads(roadA, roadB);
+
+            if (result.success) {
+              makeJoinSurface(roadA, roadB, result);
+            }
+          });
+        }
       }
 
       roadPoints = [];
