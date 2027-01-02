@@ -1,4 +1,3 @@
-
 const activeVehicles = [];
 const roadNetwork = [];
 const junctionNetwork = [];
@@ -157,10 +156,6 @@ function clampT(t) {
   return Math.max(0, Math.min(1, t));
 }
 
-/*
- * Find the closest position on a road curve.
- * Returns normalized curve parameter t.
- */
 function projectPointToRoad(road, point) {
   if (!point || !road || !road.curve) return null;
 
@@ -180,7 +175,6 @@ function projectPointToRoad(road, point) {
     }
   }
 
-  // Refine the closest point around the best sample.
   let step = 1 / samples;
 
   for (let pass = 0; pass < 5; pass++) {
@@ -302,14 +296,6 @@ function createJunction(point) {
   return junction;
 }
 
-/*
- * Add two roads to a shared junction.
- *
- * pointA and pointB are THREE.Vector3 positions clicked
- * on the respective road surfaces.
- *
- * Existing two-argument calls are also supported.
- */
 export function joinTrafficRoads(
   groupA,
   groupB,
@@ -334,7 +320,6 @@ export function joinTrafficRoads(
     projectedA = projectPointToRoad(roadA, pointA);
     projectedB = projectPointToRoad(roadB, pointB);
   } else {
-    // Backward compatibility: old endpoint-based call.
     const options = [];
 
     for (const tA of [0, 1]) {
@@ -388,7 +373,6 @@ export function joinTrafficRoads(
     ) || null;
   }
 
-  // Reuse a junction already located near either clicked point.
   if (!junction) {
     junction =
       getJunctionForRoadAt(roadA, tA) ||
@@ -537,12 +521,21 @@ function getPedestrianAheadDistance(vehicle) {
   const people = vehicle.scene.children.filter(
     object =>
       object.userData &&
-      object.userData.kind === "pedestrian"
+      (
+        object.userData.kind === "pedestrian" ||
+        object.userData.kind === "passenger"
+      )
   );
+
+  const airportPeople = Array.isArray(window.airport?.people)
+    ? window.airport.people.map(p => p.mesh).filter(Boolean)
+    : [];
+
+  const allPeople = [...people, ...airportPeople];
 
   let closestAhead = Infinity;
 
-  for (const person of people) {
+  for (const person of allPeople) {
     let nearestT = 0;
     let nearestDistance = Infinity;
 
@@ -703,11 +696,6 @@ function isLaneBlockedAt(road, lane, t, vehicle) {
   });
 }
 
-/*
- * Select a connected road and lane based on direction.
- * Roads are ranked by how smoothly their direction follows
- * the vehicle's current travel direction.
- */
 function chooseJunctionExit(vehicle, junction) {
   const sourceTangent = vehicle.curve
     .getTangentAt(vehicle.t)
@@ -857,7 +845,6 @@ function updateVehicle(vehicle, delta) {
 
   const nextJunction = getNextJunction(vehicle);
 
-  // Junction is reached before the end of the road.
   if (
     nextJunction &&
     movement >= Math.max(
@@ -891,7 +878,6 @@ function updateVehicle(vehicle, delta) {
 
       if (transferred) return;
 
-      // Wait before the junction if no exit lane is available.
       vehicle.t = clampT(
         nextJunction.t -
         vehicle.direction *
@@ -910,9 +896,6 @@ function updateVehicle(vehicle, delta) {
     vehicle.t + movementT * vehicle.direction;
 
   if (nextT > 1 || nextT < 0) {
-    const end = nextT > 1 ? 1 : 0;
-
-    // No junction at this road end: remove the vehicle.
     removeVehicle(vehicle);
     return;
   }
@@ -1090,7 +1073,6 @@ export function removeTrafficFromRoad(roadGroup) {
 
   if (!road) return;
 
-  // Remove this road from every junction.
   for (const junction of [...junctionNetwork]) {
     if (getJunctionMember(junction, road)) {
       removeJunctionMember(junction, road);
@@ -1110,10 +1092,6 @@ export function removeTrafficFromRoad(roadGroup) {
   }
 }
 
-/*
- * Save-friendly junction information.
- * Each junction contains all its connected roads and t positions.
- */
 export function getTrafficJunctionData() {
   return junctionNetwork.map(junction => ({
     id: junction.id,
@@ -1124,10 +1102,6 @@ export function getTrafficJunctionData() {
   }));
 }
 
-/*
- * Recreate a junction from saved road indices and t values.
- * Call after all roads have been recreated.
- */
 export function restoreTrafficJunction(data) {
   if (
     !data ||
@@ -1147,23 +1121,4 @@ export function restoreTrafficJunction(data) {
   if (validMembers.length < 2) return false;
 
   const first = validMembers[0];
-  const point = first.road.curve.getPointAt(first.t);
-
-  const junction = {
-    id: data.id || `junction-${++junctionCounter}`,
-    point: point.clone(),
-    members: []
-  };
-
-  junctionNetwork.push(junction);
-
-  for (const member of validMembers) {
-    addJunctionMember(
-      junction,
-      member.road,
-      member.t
-    );
-  }
-
-  return true;
-}
+  const point = first.road.curve.getPointAt(
