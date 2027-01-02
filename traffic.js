@@ -71,15 +71,25 @@ function makeVehicle(THREE, info) {
 
   if (!["bike", "scooter", "cycle"].includes(info.type)) {
     const cabin = new THREE.Mesh(
-      new THREE.BoxGeometry(width * 0.88, height * 0.75, length * 0.42),
+      new THREE.BoxGeometry(
+        width * 0.88,
+        height * 0.75,
+        length * 0.42
+      ),
       glassMat
     );
 
-    cabin.position.set(0, height + height * 0.32, -length * 0.08);
+    cabin.position.set(
+      0,
+      height + height * 0.32,
+      -length * 0.08
+    );
+
     group.add(cabin);
   }
 
-  const radius = info.type === "bike" || info.type === "cycle" ? 5 : 7;
+  const radius =
+    info.type === "bike" || info.type === "cycle" ? 5 : 7;
 
   for (const x of [-width / 2, width / 2]) {
     for (const z of [-length * 0.32, length * 0.32]) {
@@ -108,8 +118,11 @@ function laneData(width, laneCount, trafficDirection) {
 
   const laneWidth = (width - dividerWidth - 4) / laneCount;
   const lanes = [];
+
   const directionCount = trafficDirection === "both" ? 2 : 1;
-  const lanesPerDirection = Math.ceil(laneCount / directionCount);
+  const lanesPerDirection = Math.ceil(
+    laneCount / directionCount
+  );
 
   for (let i = 0; i < laneCount; i++) {
     lanes.push({
@@ -129,11 +142,15 @@ function roadEndpoint(road, end) {
 }
 
 function findConnection(road, end) {
-  return road.connections.find(item => item.end === end) || null;
+  return road.connections.find(
+    item => item.end === end
+  ) || null;
 }
 
 function vehicleCountOnRoad(road) {
-  return activeVehicles.filter(v => v.road === road).length;
+  return activeVehicles.filter(
+    vehicle => vehicle.road === road
+  ).length;
 }
 
 function addVehicle(THREE, scene, road, lane, startT = null) {
@@ -142,7 +159,6 @@ function addVehicle(THREE, scene, road, lane, startT = null) {
   ];
 
   const mesh = makeVehicle(THREE, info);
-
   const direction = lane.direction;
 
   const t = startT !== null
@@ -165,7 +181,9 @@ function addVehicle(THREE, scene, road, lane, startT = null) {
 
   activeVehicles.push(vehicle);
   scene.add(mesh);
+
   updateVehiclePosition(vehicle);
+
   return vehicle;
 }
 
@@ -175,11 +193,16 @@ function updateVehiclePosition(vehicle) {
   );
 
   const tangent = vehicle.curve
-    .getTangentAt(Math.max(0, Math.min(1, vehicle.t)))
+    .getTangentAt(
+      Math.max(0, Math.min(1, vehicle.t))
+    )
     .normalize();
 
   const side = new vehicle.THREE.Vector3()
-    .crossVectors(tangent, new vehicle.THREE.Vector3(0, 1, 0))
+    .crossVectors(
+      tangent,
+      new vehicle.THREE.Vector3(0, 1, 0)
+    )
     .normalize();
 
   const position = point.clone().addScaledVector(
@@ -187,7 +210,11 @@ function updateVehiclePosition(vehicle) {
     vehicle.laneOffset
   );
 
-  vehicle.mesh.position.set(position.x, 7, position.z);
+  vehicle.mesh.position.set(
+    position.x,
+    7,
+    position.z
+  );
 
   let angle = Math.atan2(tangent.x, tangent.z);
 
@@ -227,7 +254,10 @@ function getVehicleAhead(vehicle) {
   }
 
   return closest
-    ? { vehicle: closest, distance: closestDistance }
+    ? {
+        vehicle: closest,
+        distance: closestDistance
+      }
     : null;
 }
 
@@ -236,21 +266,28 @@ function getSafeSpeed(vehicle) {
 
   if (!ahead) return vehicle.speed;
 
-  const ownLength = vehicle.mesh.userData.vehicleLength || 42;
+  const ownLength =
+    vehicle.mesh.userData.vehicleLength || 42;
+
   const leadLength =
     ahead.vehicle.mesh.userData.vehicleLength || 42;
 
-  const minimumGap = SAFE_GAP + (ownLength + leadLength) / 2;
+  const minimumGap =
+    SAFE_GAP + (ownLength + leadLength) / 2;
+
   const gap = ahead.distance;
 
   if (gap <= minimumGap) return 0;
 
-  if (gap >= FOLLOW_DISTANCE) return vehicle.speed;
+  if (gap >= FOLLOW_DISTANCE) {
+    return vehicle.speed;
+  }
 
   const leaderSpeed =
     ahead.vehicle.currentSpeed || ahead.vehicle.speed;
 
-  const ratio = (gap - minimumGap) /
+  const ratio =
+    (gap - minimumGap) /
     (FOLLOW_DISTANCE - minimumGap);
 
   return Math.min(
@@ -279,6 +316,7 @@ function transferVehicle(vehicle, connection) {
     .normalize();
 
   const travelDirection = vehicle.direction;
+
   const travelVector = oldTangent.clone()
     .multiplyScalar(travelDirection);
 
@@ -295,14 +333,26 @@ function transferVehicle(vehicle, connection) {
   const newOffset = nextLane.offset;
 
   const blocked = activeVehicles.some(other => {
-    if (other === vehicle || other.road !== nextRoad) return false;
-    if (other.direction !== nextDirection) return false;
-    if (Math.abs(other.laneOffset - newOffset) > LANE_TOLERANCE) {
+    if (
+      other === vehicle ||
+      other.road !== nextRoad
+    ) return false;
+
+    if (other.direction !== nextDirection) {
       return false;
     }
 
-    const distance = Math.abs(other.t - (newEnd === 0 ? 0 : 1)) *
-      nextRoad.curveLength;
+    if (
+      Math.abs(other.laneOffset - newOffset) >
+      LANE_TOLERANCE
+    ) {
+      return false;
+    }
+
+    const distance =
+      Math.abs(
+        other.t - (newEnd === 0 ? 0 : 1)
+      ) * nextRoad.curveLength;
 
     return distance < SAFE_GAP + 100;
   });
@@ -314,9 +364,11 @@ function transferVehicle(vehicle, connection) {
   vehicle.curveLength = nextRoad.curveLength;
   vehicle.direction = nextDirection;
   vehicle.laneOffset = newOffset;
+
   vehicle.t = newEnd === 0 ? 0.015 : 0.985;
 
   updateVehiclePosition(vehicle);
+
   return true;
 }
 
@@ -344,20 +396,31 @@ function updateVehicle(vehicle, delta) {
 
   vehicle.currentSpeed +=
     Math.sign(difference) *
-    Math.min(Math.abs(difference), rate * delta);
+    Math.min(
+      Math.abs(difference),
+      rate * delta
+    );
 
   let movement =
-    vehicle.currentSpeed * delta / vehicle.curveLength;
+    vehicle.currentSpeed * delta /
+    vehicle.curveLength;
 
   const ahead = getVehicleAhead(vehicle);
 
   if (ahead) {
-    const ownLength = vehicle.mesh.userData.vehicleLength || 42;
+    const ownLength =
+      vehicle.mesh.userData.vehicleLength || 42;
+
     const leadLength =
       ahead.vehicle.mesh.userData.vehicleLength || 42;
 
-    const minGap = SAFE_GAP + (ownLength + leadLength) / 2;
-    const freeSpace = Math.max(0, ahead.distance - minGap);
+    const minGap =
+      SAFE_GAP + (ownLength + leadLength) / 2;
+
+    const freeSpace = Math.max(
+      0,
+      ahead.distance - minGap
+    );
 
     movement = Math.min(
       movement,
@@ -365,60 +428,88 @@ function updateVehicle(vehicle, delta) {
     );
   }
 
-  const nextT = vehicle.t + movement * vehicle.direction;
+  const nextT =
+    vehicle.t + movement * vehicle.direction;
 
   if (nextT > 1 || nextT < 0) {
     const end = nextT > 1 ? 1 : 0;
-    const connection = findConnection(vehicle.road, end);
+
+    const connection = findConnection(
+      vehicle.road,
+      end
+    );
 
     if (connection) {
-      const transferred = transferVehicle(vehicle, {
-        ...connection,
-        fromEnd: end
-      });
+      const transferred = transferVehicle(
+        vehicle,
+        {
+          ...connection,
+          fromEnd: end
+        }
+      );
 
       if (transferred) return;
     }
 
-    // Unconnected road: remove at endpoint.
-    // A replacement vehicle is spawned by the traffic manager.
     vehicle.mesh.userData.needsReplacement = true;
     removeVehicle(vehicle);
+
     return;
   }
 
   vehicle.t = nextT;
+
   updateVehiclePosition(vehicle);
 }
 
 function spawnVehicles(road) {
   if (!road.THREE || !road.scene) return;
 
-  if (vehicleCountOnRoad(road) >= MAX_VEHICLES_PER_ROAD) return;
+  if (
+    vehicleCountOnRoad(road) >= MAX_VEHICLES_PER_ROAD
+  ) return;
 
   for (const lane of road.lanes) {
-    const count = activeVehicles.filter(v =>
-      v.road === road &&
-      v.direction === lane.direction &&
-      Math.abs(v.laneOffset - lane.offset) < LANE_TOLERANCE
+    const count = activeVehicles.filter(vehicle =>
+      vehicle.road === road &&
+      vehicle.direction === lane.direction &&
+      Math.abs(
+        vehicle.laneOffset - lane.offset
+      ) < LANE_TOLERANCE
     ).length;
 
     if (count >= 3) continue;
 
-    const startT = lane.direction > 0 ? 0.02 : 0.98;
+    const startT =
+      lane.direction > 0 ? 0.02 : 0.98;
 
-    const blocked = activeVehicles.some(v => {
-      if (v.road !== road) return false;
-      if (v.direction !== lane.direction) return false;
-      if (Math.abs(v.laneOffset - lane.offset) > LANE_TOLERANCE) {
+    const blocked = activeVehicles.some(vehicle => {
+      if (vehicle.road !== road) return false;
+      if (vehicle.direction !== lane.direction) {
         return false;
       }
 
-      return Math.abs(v.t - startT) * road.curveLength < 420;
+      if (
+        Math.abs(
+          vehicle.laneOffset - lane.offset
+        ) > LANE_TOLERANCE
+      ) {
+        return false;
+      }
+
+      return (
+        Math.abs(vehicle.t - startT) *
+        road.curveLength < 420
+      );
     });
 
     if (!blocked) {
-      addVehicle(road.THREE, road.scene, road, lane);
+      addVehicle(
+        road.THREE,
+        road.scene,
+        road,
+        lane
+      );
     }
   }
 }
@@ -426,15 +517,18 @@ function spawnVehicles(road) {
 function updateAllVehicles(delta) {
   const snapshot = [...activeVehicles];
 
-  // Update front vehicles first in each lane.
   snapshot.sort((a, b) => {
     if (
       a.road !== b.road ||
       a.direction !== b.direction ||
-      Math.abs(a.laneOffset - b.laneOffset) > LANE_TOLERANCE
+      Math.abs(
+        a.laneOffset - b.laneOffset
+      ) > LANE_TOLERANCE
     ) return 0;
 
-    return a.direction > 0 ? b.t - a.t : a.t - b.t;
+    return a.direction > 0
+      ? b.t - a.t
+      : a.t - b.t;
   });
 
   for (const vehicle of snapshot) {
@@ -461,10 +555,15 @@ function startTrafficAnimation() {
   lastTime = performance.now();
 
   function animate(now) {
-    const delta = Math.min((now - lastTime) / 1000, 0.05);
+    const delta = Math.min(
+      (now - lastTime) / 1000,
+      0.05
+    );
+
     lastTime = now;
 
     updateAllVehicles(delta);
+
     requestAnimationFrame(animate);
   }
 
@@ -482,7 +581,10 @@ export function addTrafficToRoad(
 ) {
   const curveLength = curve.getLength();
 
-  if (!Number.isFinite(curveLength) || curveLength < 100) {
+  if (
+    !Number.isFinite(curveLength) ||
+    curveLength < 100
+  ) {
     console.warn("Traffic: Road is too short.");
     return;
   }
@@ -495,26 +597,41 @@ export function addTrafficToRoad(
     curveLength,
     width,
     laneCount,
-    lanes: laneData(width, laneCount, trafficDirection),
+    lanes: laneData(
+      width,
+      laneCount,
+      trafficDirection
+    ),
     connections: []
   };
 
   roadNetwork.push(road);
 
-  // Start with a small number of vehicles.
   for (const lane of road.lanes) {
-    addVehicle(THREE, scene, road, lane);
+    addVehicle(
+      THREE,
+      scene,
+      road,
+      lane
+    );
   }
 
   startTrafficAnimation();
 
-  console.log("Traffic road added.", roadNetwork.length);
+  console.log(
+    "Traffic road added.",
+    roadNetwork.length
+  );
 }
 
-// Connect the nearest endpoints of two roads.
 export function joinTrafficRoads(groupA, groupB) {
-  const roadA = roadNetwork.find(r => r.group === groupA);
-  const roadB = roadNetwork.find(r => r.group === groupB);
+  const roadA = roadNetwork.find(
+    road => road.group === groupA
+  );
+
+  const roadB = roadNetwork.find(
+    road => road.group === groupB
+  );
 
   if (!roadA || !roadB || roadA === roadB) {
     return {
@@ -527,18 +644,22 @@ export function joinTrafficRoads(groupA, groupB) {
 
   for (const endA of [0, 1]) {
     for (const endB of [0, 1]) {
-      const a = roadEndpoint(roadA, endA);
-      const b = roadEndpoint(roadB, endB);
+      const pointA = roadEndpoint(roadA, endA);
+      const pointB = roadEndpoint(roadB, endB);
 
       options.push({
         endA,
         endB,
-        distance: a.distanceTo(b)
+        pointA,
+        pointB,
+        distance: pointA.distanceTo(pointB)
       });
     }
   }
 
-  options.sort((a, b) => a.distance - b.distance);
+  options.sort(
+    (a, b) => a.distance - b.distance
+  );
 
   const best = options[0];
 
@@ -556,7 +677,8 @@ export function joinTrafficRoads(groupA, groupB) {
   ) {
     return {
       success: false,
-      message: "Selected endpoint pehle se joined hai."
+      message:
+        "Selected endpoint pehle se joined hai."
     };
   }
 
@@ -574,17 +696,26 @@ export function joinTrafficRoads(groupA, groupB) {
 
   return {
     success: true,
-    message: "Roads connected. Traffic can move between them."
+    message:
+      "Roads connected. Traffic can move between them.",
+
+    pointA: best.pointA.clone(),
+    pointB: best.pointB.clone(),
+    endA: best.endA,
+    endB: best.endB
   };
 }
 
 export function removeTrafficFromRoad(roadGroup) {
-  const road = roadNetwork.find(r => r.group === roadGroup);
+  const road = roadNetwork.find(
+    item => item.group === roadGroup
+  );
+
   if (!road) return;
 
   for (const other of roadNetwork) {
     other.connections = other.connections.filter(
-      c => c.road !== road
+      connection => connection.road !== road
     );
   }
 
@@ -595,5 +726,8 @@ export function removeTrafficFromRoad(roadGroup) {
   }
 
   const index = roadNetwork.indexOf(road);
-  if (index !== -1) roadNetwork.splice(index, 1);
+
+  if (index !== -1) {
+    roadNetwork.splice(index, 1);
+  }
 }
