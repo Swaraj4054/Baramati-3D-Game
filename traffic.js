@@ -1,5 +1,6 @@
 
 const activeVehicles = [];
+const roadNetwork = [];
 let animationStarted = false;
 let lastTime = 0;
 
@@ -120,7 +121,6 @@ function makeVehicle(THREE, vehicleInfo) {
     group.add(wheel);
   });
 
-  // Front lights
   for (const x of [-width * 0.32, width * 0.32]) {
     const light = new THREE.Mesh(
       new THREE.BoxGeometry(5, 4, 2),
@@ -130,7 +130,6 @@ function makeVehicle(THREE, vehicleInfo) {
     group.add(light);
   }
 
-  // Rear lights
   for (const x of [-width * 0.32, width * 0.32]) {
     const light = new THREE.Mesh(
       new THREE.BoxGeometry(5, 4, 2),
@@ -144,6 +143,87 @@ function makeVehicle(THREE, vehicleInfo) {
   group.userData.vehicleLength = length;
 
   return group;
+}
+
+// Connected road junction system
+function switchToConnectedRoad(vehicle, reachedEnd) {
+  const endpoint = vehicle.curve.getPointAt(
+    reachedEnd ? 1 : 0
+  );
+
+  let best = null;
+
+  for (const road of roadNetwork) {
+    if (road === vehicle.road) continue;
+
+    const startDistance =
+      road.curve.getPointAt(0).distanceTo(endpoint);
+
+    const endDistance =
+      road.curve.getPointAt(1).distanceTo(endpoint);
+
+    if (
+      startDistance <= 180 &&
+      (!best || startDistance < best.distance)
+    ) {
+      best = {
+        road,
+        distance: startDistance,
+        atStart: true
+      };
+    }
+
+    if (
+      endDistance <= 180 &&
+      (!best || endDistance < best.distance)
+    ) {
+      best = {
+        road,
+        distance: endDistance,
+        atStart: false
+      };
+    }
+  }
+
+  if (!best) return false;
+
+  vehicle.road = best.road;
+  vehicle.curve = best.road.curve;
+  vehicle.curveLength = best.road.curveLength;
+  vehicle.direction = best.atStart ? 1 : -1;
+  vehicle.t = best.atStart ? 0.002 : 0.998;
+
+  const laneWidth = best.road.width / best.road.laneCount;
+
+  vehicle.laneOffset = Math.max(
+    -best.road.width / 2 + laneWidth / 2,
+    Math.min(
+      best.road.width / 2 - laneWidth / 2,
+      vehicle.laneOffset
+    )
+  );
+
+  return true;
+}
+
+// Delete road traffic
+export function removeTrafficFromRoad(roadGroup) {
+  for (let i = activeVehicles.length - 1; i >= 0; i--) {
+    const vehicle = activeVehicles[i];
+
+    if (vehicle.road && vehicle.road.group === roadGroup) {
+      vehicle.mesh.parent?.remove(vehicle.mesh);
+      activeVehicles.splice(i, 1);
+    }
+  }
+
+  const index = roadNetwork.findIndex(
+    road => road.group === roadGroup
+  );
+
+  if (index !== -1) {
+    roadNetwork.splice(index, 1);
+  }
 }
 
 function startTrafficAnimation() {
@@ -162,18 +242,25 @@ function startTrafficAnimation() {
         vehicle.curveLength;
 
       if (vehicle.direction > 0 && vehicle.t > 1) {
-        vehicle.t -= 1;
+        if (!switchToConnectedRoad(vehicle, true)) {
+          vehicle.t -= 1;
+        }
       }
 
       if (vehicle.direction < 0 && vehicle.t < 0) {
-        vehicle.t += 1;
+        if (!switchToConnectedRoad(vehicle, false)) {
+          vehicle.t += 1;
+        }
       }
 
       const point = vehicle.curve.getPointAt(vehicle.t);
       const tangent = vehicle.curve.getTangentAt(vehicle.t).normalize();
 
       const side = new vehicle.THREE.Vector3()
-        .crossVectors(tangent, new vehicle.THREE.Vector3(0, 1, 0))
+        .crossVectors(
+          tangent,
+          new vehicle.THREE.Vector3(0, 1, 0)
+        )
         .normalize();
 
       const position = point.clone().addScaledVector(
@@ -204,7 +291,8 @@ export function addTrafficToRoad(
   curve,
   width,
   laneCount,
-  trafficDirection
+  trafficDirection,
+  roadGroup = null
 ) {
   const curveLength = curve.getLength();
 
@@ -212,6 +300,16 @@ export function addTrafficToRoad(
     console.warn("Traffic: Road is too short.");
     return;
   }
+
+  const road = {
+    group: roadGroup,
+    curve,
+    curveLength,
+    width,
+    laneCount
+  };
+
+  roadNetwork.push(road);
 
   const dividerWidth =
     trafficDirection === "both" && laneCount >= 2
@@ -252,6 +350,7 @@ export function addTrafficToRoad(
 
       const vehicle = {
         THREE,
+        road,
         mesh,
         curve,
         curveLength,
