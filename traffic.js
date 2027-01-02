@@ -1,3 +1,5 @@
+import { buildBaramatiBusStand } from "./baramatiBusStand.js";
+
 const activeVehicles = [];
 const roadNetwork = [];
 const junctionNetwork = [];
@@ -1016,10 +1018,13 @@ export function addTrafficToRoad(
 ) {
   const curveLength = curve.getLength();
 
-  if (!Number.isFinite(curveLength) || curveLength <= 0) {
-  console.warn("Traffic: Road has invalid length.");
-  return;
-}
+  if (
+    !Number.isFinite(curveLength) ||
+    curveLength < 100
+  ) {
+    console.warn("Traffic: Road is too short.");
+    return;
+  }
 
   const road = {
     THREE,
@@ -1128,4 +1133,33 @@ export function restoreTrafficJunction(data) {
   }
 
   return true;
+}
+
+export function makeObject(THREE, type, position = { x: 0, y: 0, z: 0 }) {
+  const group = new THREE.Group();
+  group.position.set(position.x ?? 0, position.y ?? 0, position.z ?? 0);
+
+  if (type === "busstand") {
+    group.add(buildBaramatiBusStand());
+  } else if (type === "airport") {
+    group.userData.kind = "airport";
+  }
+
+  return group;
+}
+
+export function runCommand(raw) {
+  const text = String(raw || "").trim().toLowerCase();
+  const types = [
+    ["busstand", ["baramati bus stand", "bus stand", "बस स्टैंड", "बारामती बस स्टैंड"]],
+    ["airport", ["airport", "एयरपोर्ट"]]
+  ];
+
+  for (const [type, aliases] of types) {
+    if (aliases.some(alias => text.includes(alias))) {
+      return { type, raw };
+    }
+  }
+
+  return null;
 }
