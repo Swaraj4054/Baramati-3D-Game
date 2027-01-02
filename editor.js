@@ -1,4 +1,8 @@
-import { addTrafficToRoad } from "./traffic.js";
+
+import {
+  addTrafficToRoad,
+  removeTrafficFromRoad
+} from "./traffic.js";
 
 export function setupEditor(THREE, scene, camera, renderer) {
   const status = document.getElementById("status");
@@ -13,6 +17,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
 
   const objects = [];
   const generatedRoads = [];
+  let selectedRoad = null;
 
   let selected = null;
   let placing = false;
@@ -29,7 +34,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
   let roadPoints = [];
   let roadMarkers = [];
 
-  // FREE MAP PAN
   let panning = false;
   let panPointerId = null;
   let panLastX = 0;
@@ -159,7 +163,8 @@ export function setupEditor(THREE, scene, camera, renderer) {
 
     if (selectedLabel) {
       selectedLabel.textContent =
-        "Selected: " + (obj ? obj.userData.kind : "Nothing");
+        "Selected: " +
+        (obj ? obj.userData.kind : selectedRoad ? "Road" : "Nothing");
     }
   }
 
@@ -180,7 +185,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
     return null;
   }
 
-  // PAN HELPERS
   function getPanPoint(event) {
     const rect = canvas.getBoundingClientRect();
 
@@ -606,14 +610,14 @@ export function setupEditor(THREE, scene, camera, renderer) {
     scene.add(roadGroup);
     generatedRoads.push(roadGroup);
 
-    // CUSTOM ROAD TRAFFIC
     addTrafficToRoad(
       THREE,
       scene,
       curve,
       width,
       laneCount,
-      trafficDirection
+      trafficDirection,
+      roadGroup
     );
 
     roadMode = false;
@@ -648,6 +652,27 @@ export function setupEditor(THREE, scene, camera, renderer) {
     }
 
     return obj;
+  }
+
+  function findRoadAt(event) {
+    const rect = canvas.getBoundingClientRect();
+
+    pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
+    raycaster.setFromCamera(pointer, camera);
+
+    const hits = raycaster.intersectObjects(generatedRoads, true);
+
+    if (!hits.length) return null;
+
+    let road = hits[0].object;
+
+    while (road.parent && !generatedRoads.includes(road)) {
+      road = road.parent;
+    }
+
+    return generatedRoads.includes(road) ? road : null;
   }
 
   // RIGHT CLICK + DRAG = FREE MAP PAN
@@ -747,6 +772,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
       saveHistory();
 
       const obj = makeObject(objectType.value, point);
+      selectedRoad = null;
       selectObject(obj);
       placing = false;
 
@@ -757,6 +783,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
     const hitObject = findObjectAt(event);
 
     if (hitObject) {
+      selectedRoad = null;
       selectObject(hitObject);
 
       dragging = hitObject;
@@ -769,14 +796,26 @@ export function setupEditor(THREE, scene, camera, renderer) {
       canvas.setPointerCapture(event.pointerId);
       say("Selected. Drag to move, Q/E to rotate, +/- to resize.");
 
-    } else if (selected) {
-      saveHistory();
-      selected.position.x = point.x;
-      selected.position.z = point.z;
-      say("Selected object moved.");
-
     } else {
-      say("Choose an object or select an existing one.");
+      const road = findRoadAt(event);
+
+      if (road) {
+        selectedRoad = road;
+        selectObject(null);
+        say("Road selected. Delete Selected Road dabao.");
+        return;
+      }
+
+      selectedRoad = null;
+
+      if (selected) {
+        saveHistory();
+        selected.position.x = point.x;
+        selected.position.z = point.z;
+        say("Selected object moved.");
+      } else {
+        say("Choose an object or select a road.");
+      }
     }
   });
 
@@ -830,6 +869,23 @@ export function setupEditor(THREE, scene, camera, renderer) {
   }
 
   function deleteSelected() {
+    if (selectedRoad) {
+      removeTrafficFromRoad(selectedRoad);
+      scene.remove(selectedRoad);
+
+      const roadIndex = generatedRoads.indexOf(selectedRoad);
+
+      if (roadIndex !== -1) {
+        generatedRoads.splice(roadIndex, 1);
+      }
+
+      selectedRoad = null;
+      selectObject(null);
+      saveMap();
+      say("Road and its traffic deleted.");
+      return;
+    }
+
     if (!selected) {
       say("Pehle object select karo.");
       return;
@@ -846,7 +902,28 @@ export function setupEditor(THREE, scene, camera, renderer) {
   }
 
   const deleteButton = document.getElementById("deleteObject");
-  if (deleteButton) deleteButton.onclick = deleteSelected;
+
+  if (deleteButton) {
+    deleteButton.onclick = deleteSelected;
+  }
+
+  const deleteRoadButton = document.createElement("button");
+  deleteRoadButton.id = "deleteRoad";
+  deleteRoadButton.className = "danger";
+  deleteRoadButton.textContent = "🛣️ Delete Selected Road";
+
+  if (deleteButton) {
+    deleteButton.insertAdjacentElement("afterend", deleteRoadButton);
+  }
+
+  deleteRoadButton.onclick = () => {
+    if (!selectedRoad) {
+      say("Pehle road par click karke select karo.");
+      return;
+    }
+
+    deleteSelected();
+  };
 
   function keyboardHandler(event) {
     if (
