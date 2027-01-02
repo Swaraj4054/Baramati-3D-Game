@@ -1,143 +1,158 @@
+function createBuilding(x, z, w, d, h, color, options = {}) {
+  const {
+    y = 0,
+    rotationY = 0,
+    scale = 1,
+    register = true
+  } = options;
 
-function createBuilding(x,z,w,d,h,color){
- const group = new THREE.Group();
- const floors = Math.max(2, Math.floor(h/3.5));
- const floorH = h/floors;
+  const group = new THREE.Group();
+  const floors = Math.max(2, Math.floor(h / 3.5));
+  const floorH = h / floors;
 
- const concrete = new THREE.MeshStandardMaterial({
-  color: color, roughness: 0.88
- });
- const dark = new THREE.MeshStandardMaterial({
-  color: 0x252d35, roughness: 0.65
- });
- const glass = new THREE.MeshStandardMaterial({
-  color: 0x426b80, metalness: 0.45,
-  roughness: 0.2
- });
- const trim = new THREE.MeshStandardMaterial({
-  color: 0xd5d0c5, roughness: 0.8
- });
+  const concrete = new THREE.MeshStandardMaterial({
+    color: color, roughness: 0.88
+  });
+  const dark = new THREE.MeshStandardMaterial({
+    color: 0x252d35, roughness: 0.65
+  });
+  const glass = new THREE.MeshStandardMaterial({
+    color: 0x426b80, metalness: 0.45,
+    roughness: 0.2
+  });
+  const trim = new THREE.MeshStandardMaterial({
+    color: 0xd5d0c5, roughness: 0.8
+  });
 
- // Main building
- const body = new THREE.Mesh(
-  new THREE.BoxGeometry(w,h,d), concrete
- );
- body.position.y = h/2;
- group.add(body);
-
- // Ground floor shop
- const ground = new THREE.Mesh(
-  new THREE.BoxGeometry(w+0.15,3.5,d+0.15), dark
- );
- ground.position.y = 1.75;
- group.add(ground);
-
- // Floor divisions
- for(let f=1;f<floors;f++){
-  const slab = new THREE.Mesh(
-   new THREE.BoxGeometry(w+0.35,0.22,d+0.35), trim
+  // Main building
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(w, h, d), concrete
   );
-  slab.position.y = f*floorH;
-  group.add(slab);
- }
+  body.position.y = h / 2;
+  group.add(body);
 
- // Front windows and frames
- const columns = Math.max(2,Math.floor(w/3.5));
- for(let f=0;f<floors;f++){
-  for(let c=0;c<columns;c++){
-   const xx = -w/2+1.8+c*(w-3.6)/Math.max(1,columns-1);
-   const yy = f*floorH+floorH*0.55;
+  // Ground floor shop
+  const ground = new THREE.Mesh(
+    new THREE.BoxGeometry(w + 0.15, 3.5, d + 0.15), dark
+  );
+  ground.position.y = 1.75;
+  group.add(ground);
 
-   const window = new THREE.Mesh(
-    new THREE.BoxGeometry(1.65,1.9,0.14),glass
-   );
-   window.position.set(xx,yy,d/2+0.1);
-   group.add(window);
-
-   const frame = new THREE.Mesh(
-    new THREE.BoxGeometry(1.85,2.1,0.12),dark
-   );
-   frame.position.set(xx,yy,d/2+0.02);
-   group.add(frame);
-
-   // Balcony
-   if(f>0 && (c+f)%3===0){
-    const balcony = new THREE.Mesh(
-     new THREE.BoxGeometry(2.5,0.18,1.1),trim
+  // Floor divisions
+  for (let f = 1; f < floors; f++) {
+    const slab = new THREE.Mesh(
+      new THREE.BoxGeometry(w + 0.35, 0.22, d + 0.35), trim
     );
-    balcony.position.set(xx,yy-1.05,d/2+0.65);
-    group.add(balcony);
-
-    const railing = new THREE.Mesh(
-     new THREE.BoxGeometry(2.5,0.65,0.1),dark
-    );
-    railing.position.set(xx,yy-0.7,d/2+1.15);
-    group.add(railing);
-   }
+    slab.position.y = f * floorH;
+    group.add(slab);
   }
- }
 
- // Side windows
- for(let f=0;f<floors;f++){
-  for(let c=0;c<3;c++){
-   const window = new THREE.Mesh(
-    new THREE.BoxGeometry(0.14,1.8,1.5),glass
-   );
-   window.position.set(
-    w/2+0.08,
-    f*floorH+floorH*0.55,
-    -d/2+2+c*(d-4)/2
-   );
-   group.add(window);
+  // Front windows and frames
+  const columns = Math.max(2, Math.floor(w / 3.5));
+  for (let f = 0; f < floors; f++) {
+    for (let c = 0; c < columns; c++) {
+      const xx = -w / 2 + 1.8 + c * (w - 3.6) / Math.max(1, columns - 1);
+      const yy = f * floorH + floorH * 0.55;
+
+      const window = new THREE.Mesh(
+        new THREE.BoxGeometry(1.65, 1.9, 0.14), glass
+      );
+      window.position.set(xx, yy, d / 2 + 0.1);
+      group.add(window);
+
+      const frame = new THREE.Mesh(
+        new THREE.BoxGeometry(1.85, 2.1, 0.12), dark
+      );
+      frame.position.set(xx, yy, d / 2 + 0.02);
+      group.add(frame);
+
+      // Balcony
+      if (f > 0 && (c + f) % 3 === 0) {
+        const balcony = new THREE.Mesh(
+          new THREE.BoxGeometry(2.5, 0.18, 1.1), trim
+        );
+        balcony.position.set(xx, yy - 1.05, d / 2 + 0.65);
+        group.add(balcony);
+
+        const railing = new THREE.Mesh(
+          new THREE.BoxGeometry(2.5, 0.65, 0.1), dark
+        );
+        railing.position.set(xx, yy - 0.7, d / 2 + 1.15);
+        group.add(railing);
+      }
+    }
   }
- }
 
- // Rooftop room
- const roofRoom = new THREE.Mesh(
-  new THREE.BoxGeometry(w*0.35,2.5,d*0.35),trim
- );
- roofRoom.position.set(-w*0.2,h+1.25,-d*0.2);
- group.add(roofRoom);
-
- // Water tank
- const tank = new THREE.Mesh(
-  new THREE.CylinderGeometry(0.9,0.9,1.8,16),
-  new THREE.MeshStandardMaterial({color:0x899da7})
- );
- tank.position.set(w*0.25,h+1.2,-d*0.2);
- group.add(tank);
-
- // Shop glass
- const shop = new THREE.Mesh(
-  new THREE.BoxGeometry(w*0.7,2.3,0.15),glass
- );
- shop.position.set(0,1.7,d/2+0.15);
- group.add(shop);
-
- // Shop sign
- const sign = new THREE.Mesh(
-  new THREE.BoxGeometry(w*0.75,0.65,0.2),
-  new THREE.MeshStandardMaterial({color:0x173a52})
- );
- sign.position.set(0,3.15,d/2+0.2);
- group.add(sign);
-
- // Roof edge
- const roof = new THREE.Mesh(
-  new THREE.BoxGeometry(w+0.5,0.35,d+0.5),dark
- );
- roof.position.y = h+0.15;
- group.add(roof);
-
- group.position.set(x,0,z);
-
- group.traverse(obj=>{
-  if(obj.isMesh){
-   obj.castShadow = true;
-   obj.receiveShadow = true;
+  // Side windows
+  for (let f = 0; f < floors; f++) {
+    for (let c = 0; c < 3; c++) {
+      const window = new THREE.Mesh(
+        new THREE.BoxGeometry(0.14, 1.8, 1.5), glass
+      );
+      window.position.set(
+        w / 2 + 0.08,
+        f * floorH + floorH * 0.55,
+        -d / 2 + 2 + c * (d - 4) / 2
+      );
+      group.add(window);
+    }
   }
- });
 
- scene.add(group);
- buildings.push(group);
+  // Rooftop room
+  const roofRoom = new THREE.Mesh(
+    new THREE.BoxGeometry(w * 0.35, 2.5, d * 0.35), trim
+  );
+  roofRoom.position.set(-w * 0.2, h + 1.25, -d * 0.2);
+  group.add(roofRoom);
+
+  // Water tank
+  const tank = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.9, 0.9, 1.8, 16),
+    new THREE.MeshStandardMaterial({ color: 0x899da7 })
+  );
+  tank.position.set(w * 0.25, h + 1.2, -d * 0.2);
+  group.add(tank);
+
+  // Shop glass
+  const shop = new THREE.Mesh(
+    new THREE.BoxGeometry(w * 0.7, 2.3, 0.15), glass
+  );
+  shop.position.set(0, 1.7, d / 2 + 0.15);
+  group.add(shop);
+
+  // Shop sign
+  const sign = new THREE.Mesh(
+    new THREE.BoxGeometry(w * 0.75, 0.65, 0.2),
+    new THREE.MeshStandardMaterial({ color: 0x173a52 })
+  );
+  sign.position.set(0, 3.15, d / 2 + 0.2);
+  group.add(sign);
+
+  // Roof edge
+  const roof = new THREE.Mesh(
+    new THREE.BoxGeometry(w + 0.5, 0.35, d + 0.5), dark
+  );
+  roof.position.y = h + 0.15;
+  group.add(roof);
+
+  group.position.set(x, y, z);
+  group.rotation.y = rotationY;
+  if (typeof scale === "number") {
+    group.scale.setScalar(scale);
+  } else if (Array.isArray(scale)) {
+    group.scale.set(...scale);
+  }
+
+  group.traverse(obj => {
+    if (obj.isMesh) {
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+    }
+  });
+
+  scene.add(group);
+  if (register) {
+    buildings.push(group);
+  }
+  return group;
 }
