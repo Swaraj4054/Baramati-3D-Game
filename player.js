@@ -11,7 +11,7 @@ export function setupPlayer(scene, camera) {
   }
 
   const player = new THREE.Group();
-
+  player.userData.kind = "pedestrian";
   const material = color =>
     new THREE.MeshStandardMaterial({ color, roughness: 0.85 });
 
