@@ -5,24 +5,24 @@ const roadNetwork = [];
 let animationStarted = false;
 let lastTime = 0;
 
-const SAFE_GAP = 65;
-const FOLLOW_DISTANCE = 220;
-const LANE_TOLERANCE = 2;
+const SAFE_GAP = 90;
+const FOLLOW_DISTANCE = 320;
+const LANE_TOLERANCE = 3;
 
 const VEHICLE_TYPES = [
-  { type: "car", color: 0xe53935, speed: 150 },
-  { type: "car", color: 0x1976d2, speed: 145 },
-  { type: "car", color: 0xfbc02d, speed: 155 },
-  { type: "bike", color: 0x222222, speed: 190 },
-  { type: "scooter", color: 0xffffff, speed: 130 },
-  { type: "auto", color: 0x168c45, speed: 105 },
-  { type: "bus", color: 0xff9800, speed: 90 },
-  { type: "truck", color: 0x607d8b, speed: 85 },
-  { type: "tempo", color: 0x8e24aa, speed: 110 },
-  { type: "cycle", color: 0xeeeeee, speed: 65 },
-  { type: "ambulance", color: 0xffffff, speed: 175 },
-  { type: "police", color: 0xeeeeee, speed: 170 },
-  { type: "tractor", color: 0x2e7d32, speed: 70 }
+  { type: "car", color: 0xe53935, speed: 220 },
+  { type: "car", color: 0x1976d2, speed: 210 },
+  { type: "car", color: 0xfbc02d, speed: 230 },
+  { type: "bike", color: 0x222222, speed: 250 },
+  { type: "scooter", color: 0xffffff, speed: 180 },
+  { type: "auto", color: 0x168c45, speed: 160 },
+  { type: "bus", color: 0xff9800, speed: 125 },
+  { type: "truck", color: 0x607d8b, speed: 120 },
+  { type: "tempo", color: 0x8e24aa, speed: 150 },
+  { type: "cycle", color: 0xeeeeee, speed: 100 },
+  { type: "ambulance", color: 0xffffff, speed: 240 },
+  { type: "police", color: 0xeeeeee, speed: 235 },
+  { type: "tractor", color: 0x2e7d32, speed: 105 }
 ];
 
 function material(THREE, color) {
@@ -140,166 +140,13 @@ function makeVehicle(THREE, info) {
   return group;
 }
 
-// Detect road intersection.
-function segmentIntersection(a, b, c, d) {
-  const rx = b.x - a.x;
-  const rz = b.z - a.z;
-
-  const sx = d.x - c.x;
-  const sz = d.z - c.z;
-
-  const denominator = rx * sz - rz * sx;
-
-  if (Math.abs(denominator) < 0.0001) {
-    return null;
-  }
-
-  const qx = c.x - a.x;
-  const qz = c.z - a.z;
-
-  const u = (qx * sz - qz * rz) / denominator;
-  const v = (qx * rz - qz * rx) / denominator;
-
-  if (u < 0 || u > 1 || v < 0 || v > 1) {
-    return null;
-  }
-
-  return { u, v };
-}
-
-function addJunction(first, second, tFirst, tSecond) {
-  const duplicate = first.junctions.some(junction =>
-    junction.road === second &&
-    Math.abs(junction.t - tFirst) < 0.015 &&
-    Math.abs(junction.otherT - tSecond) < 0.015
-  );
-
-  if (duplicate) return;
-
-  first.junctions.push({
-    road: second,
-    t: tFirst,
-    otherT: tSecond
-  });
-
-  second.junctions.push({
-    road: first,
-    t: tSecond,
-    otherT: tFirst
-  });
-}
-
-function detectJunctions(newRoad) {
-  const divisions = 120;
-  const newPoints = [];
-
-  for (let i = 0; i <= divisions; i++) {
-    newPoints.push(newRoad.curve.getPointAt(i / divisions));
-  }
-
-  for (const oldRoad of roadNetwork) {
-    if (oldRoad === newRoad) continue;
-
-    const oldPoints = [];
-
-    for (let i = 0; i <= divisions; i++) {
-      oldPoints.push(oldRoad.curve.getPointAt(i / divisions));
-    }
-
-    for (let i = 0; i < divisions; i++) {
-      const a = newPoints[i];
-      const b = newPoints[i + 1];
-
-      for (let j = 0; j < divisions; j++) {
-        const c = oldPoints[j];
-        const d = oldPoints[j + 1];
-
-        const hit = segmentIntersection(a, b, c, d);
-
-        if (!hit) continue;
-
-        const newT = (i + hit.u) / divisions;
-        const oldT = (j + hit.v) / divisions;
-
-        addJunction(newRoad, oldRoad, newT, oldT);
-      }
-    }
-  }
-
-  console.log("Road junctions detected:", newRoad.junctions.length);
-}
-
-function findNextJunction(vehicle, oldT, newT) {
-  const direction = vehicle.direction;
-
-  const crossed = vehicle.road.junctions.filter(junction => {
-    if (direction > 0) {
-      return junction.t > oldT + 0.00001 &&
-             junction.t <= newT;
-    }
-
-    return junction.t < oldT - 0.00001 &&
-           junction.t >= newT;
-  }).sort((a, b) =>
-    direction > 0 ? a.t - b.t : b.t - a.t
-  );
-
-  return crossed[0] || null;
-}
-
-function chooseOutgoingLane(road, junctionT) {
-  const candidates = [];
-
-  for (const lane of road.lanes) {
-    if (junctionT < 0.02 && lane.direction < 0) continue;
-    if (junctionT > 0.98 && lane.direction > 0) continue;
-
-    candidates.push(lane);
-  }
-
-  if (!candidates.length) return null;
-
-  return candidates[
-    Math.floor(Math.random() * candidates.length)
-  ];
-}
-
-function switchAtJunction(vehicle, junction) {
-  const nextRoad = junction.road;
-
-  const lane = chooseOutgoingLane(
-    nextRoad,
-    junction.otherT
-  );
-
-  if (!lane) return false;
-
-  vehicle.road = nextRoad;
-  vehicle.curve = nextRoad.curve;
-  vehicle.curveLength = nextRoad.curveLength;
-
-  vehicle.direction = lane.direction;
-  vehicle.laneOffset = lane.offset;
-
-  vehicle.t = Math.max(
-    0,
-    Math.min(
-      1,
-      junction.otherT + vehicle.direction * 0.002
-    )
-  );
-
-  return true;
-}
-
-// Find the closest vehicle ahead in the same lane.
+// Find the nearest vehicle ahead in the same lane.
 function getVehicleAhead(vehicle) {
   let closest = null;
   let closestDistance = Infinity;
 
   for (const other of activeVehicles) {
     if (other === vehicle) continue;
-
     if (other.road !== vehicle.road) continue;
     if (other.direction !== vehicle.direction) continue;
 
@@ -308,19 +155,16 @@ function getVehicleAhead(vehicle) {
       LANE_TOLERANCE
     ) continue;
 
-    let distance;
+    const distanceAlongRoad =
+      vehicle.direction > 0
+        ? other.t - vehicle.t
+        : vehicle.t - other.t;
 
-    if (vehicle.direction > 0) {
-      distance =
-        (other.t - vehicle.t + 1) % 1;
-    } else {
-      distance =
-        (vehicle.t - other.t + 1) % 1;
-    }
+    // Do not treat vehicles behind as vehicles ahead.
+    if (distanceAlongRoad <= 0) continue;
 
-    distance *= vehicle.curveLength;
-
-    if (distance < 1) continue;
+    const distance =
+      distanceAlongRoad * vehicle.curveLength;
 
     if (distance < closestDistance) {
       closestDistance = distance;
@@ -336,13 +180,11 @@ function getVehicleAhead(vehicle) {
   };
 }
 
-// Calculate speed while keeping a safe gap.
+// Calculate speed according to the safe distance.
 function calculateVehicleSpeed(vehicle) {
   const ahead = getVehicleAhead(vehicle);
 
-  if (!ahead) {
-    return vehicle.speed;
-  }
+  if (!ahead) return vehicle.speed;
 
   const leader = ahead.vehicle;
 
@@ -357,20 +199,20 @@ function calculateVehicleSpeed(vehicle) {
 
   const actualGap = ahead.distance;
 
-  if (actualGap <= minimumGap) {
-    return 0;
-  }
+  if (actualGap <= minimumGap) return 0;
 
   if (actualGap >= FOLLOW_DISTANCE) {
     return vehicle.speed;
   }
 
-  const availableGap =
-    actualGap - minimumGap;
+  const availableGap = actualGap - minimumGap;
 
   const ratio = Math.max(
     0,
-    Math.min(1, availableGap / (FOLLOW_DISTANCE - minimumGap))
+    Math.min(
+      1,
+      availableGap / (FOLLOW_DISTANCE - minimumGap)
+    )
   );
 
   const leaderSpeed =
@@ -378,11 +220,10 @@ function calculateVehicleSpeed(vehicle) {
 
   return Math.min(
     vehicle.speed,
-    leaderSpeed + ratio * 45
+    leaderSpeed + ratio * 65
   );
 }
 
-// Calculate all speeds before moving any vehicle.
 function updateTrafficSpeeds() {
   const speeds = new Map();
 
@@ -398,7 +239,7 @@ function updateTrafficSpeeds() {
   }
 }
 
-// Remove traffic belonging to a deleted road.
+// Remove traffic when its road is deleted.
 export function removeTrafficFromRoad(roadGroup) {
   const road = roadNetwork.find(
     item => item.group === roadGroup
@@ -415,12 +256,6 @@ export function removeTrafficFromRoad(roadGroup) {
     }
   }
 
-  for (const otherRoad of roadNetwork) {
-    otherRoad.junctions = otherRoad.junctions.filter(
-      junction => junction.road !== road
-    );
-  }
-
   const index = roadNetwork.indexOf(road);
 
   if (index !== -1) {
@@ -428,31 +263,30 @@ export function removeTrafficFromRoad(roadGroup) {
   }
 }
 
+// Update a vehicle while maintaining lane position.
 function updateVehicle(vehicle, delta) {
-  // Smooth acceleration and braking.
   const targetSpeed =
     vehicle.targetSpeed ?? vehicle.speed;
 
-  const acceleration = 100;
-  const braking = 260;
+  const acceleration = 120;
+  const braking = 380;
 
   const rate =
     targetSpeed < vehicle.currentSpeed
       ? braking
       : acceleration;
 
-  const difference = targetSpeed - vehicle.currentSpeed;
+  const difference =
+    targetSpeed - vehicle.currentSpeed;
 
-  vehicle.currentSpeed += Math.sign(difference) *
+  vehicle.currentSpeed +=
+    Math.sign(difference) *
     Math.min(Math.abs(difference), rate * delta);
-
-  const oldT = vehicle.t;
 
   let movement =
     (vehicle.currentSpeed * delta) /
     vehicle.curveLength;
 
-  // Do not allow the vehicle to overlap its leader.
   const ahead = getVehicleAhead(vehicle);
 
   if (ahead) {
@@ -468,42 +302,34 @@ function updateVehicle(vehicle, delta) {
     const availableDistance =
       ahead.distance - minimumGap;
 
-    if (availableDistance <= 0) {
-      movement = 0;
-    } else {
-      movement = Math.min(
-        movement,
-        availableDistance / vehicle.curveLength
-      );
-    }
+    movement = Math.min(
+      movement,
+      Math.max(0, availableDistance) /
+        vehicle.curveLength
+    );
   }
 
-  let nextT =
-    oldT + movement * vehicle.direction;
+  const nextT =
+    vehicle.t + movement * vehicle.direction;
 
-  // Junction detection.
-  const junction = findNextJunction(
-    vehicle,
-    oldT,
-    nextT
-  );
+  // Remove vehicle at the end instead of teleporting it
+  // through the middle of the road.
+  if (nextT >= 1 || nextT <= 0) {
+    vehicle.mesh.parent?.remove(vehicle.mesh);
 
-  if (junction) {
-    if (switchAtJunction(vehicle, junction)) {
-      nextT = vehicle.t;
+    const index = activeVehicles.indexOf(vehicle);
+
+    if (index !== -1) {
+      activeVehicles.splice(index, 1);
     }
-  }
 
-  // Continue from the opposite end if no junction exists.
-  if (nextT > 1) {
-    nextT -= 1;
-  } else if (nextT < 0) {
-    nextT += 1;
+    return;
   }
 
   vehicle.t = nextT;
 
-  const point = vehicle.curve.getPointAt(vehicle.t);
+  const point =
+    vehicle.curve.getPointAt(vehicle.t);
 
   const tangent = vehicle.curve
     .getTangentAt(vehicle.t)
@@ -536,6 +362,34 @@ function updateVehicle(vehicle, delta) {
   vehicle.mesh.rotation.y = angle;
 }
 
+// Update vehicles in front-to-back order.
+function updateAllVehicles(delta) {
+  updateTrafficSpeeds();
+
+  const orderedVehicles = [...activeVehicles];
+
+  orderedVehicles.sort((a, b) => {
+    if (
+      a.road !== b.road ||
+      a.direction !== b.direction ||
+      Math.abs(a.laneOffset - b.laneOffset) >
+        LANE_TOLERANCE
+    ) {
+      return 0;
+    }
+
+    return a.direction > 0
+      ? b.t - a.t
+      : a.t - b.t;
+  });
+
+  for (const vehicle of orderedVehicles) {
+    if (activeVehicles.includes(vehicle)) {
+      updateVehicle(vehicle, delta);
+    }
+  }
+}
+
 function startTrafficAnimation() {
   if (animationStarted) return;
 
@@ -550,11 +404,7 @@ function startTrafficAnimation() {
 
     lastTime = now;
 
-    updateTrafficSpeeds();
-
-    for (const vehicle of activeVehicles) {
-      updateVehicle(vehicle, delta);
-    }
+    updateAllVehicles(delta);
 
     requestAnimationFrame(animate);
   }
@@ -573,7 +423,10 @@ export function addTrafficToRoad(
 ) {
   const curveLength = curve.getLength();
 
-  if (!Number.isFinite(curveLength) || curveLength < 100) {
+  if (
+    !Number.isFinite(curveLength) ||
+    curveLength < 100
+  ) {
     console.warn("Traffic: Road is too short.");
     return;
   }
@@ -584,7 +437,6 @@ export function addTrafficToRoad(
     curveLength,
     width,
     laneCount,
-    junctions: [],
     lanes: []
   };
 
@@ -593,8 +445,11 @@ export function addTrafficToRoad(
       ? Math.min(5, width * 0.06)
       : 0;
 
-  const usableWidth = width - dividerWidth - 4;
-  const laneWidth = usableWidth / laneCount;
+  const usableWidth =
+    width - dividerWidth - 4;
+
+  const laneWidth =
+    usableWidth / laneCount;
 
   const directionCount =
     trafficDirection === "both" ? 2 : 1;
@@ -619,20 +474,23 @@ export function addTrafficToRoad(
 
   roadNetwork.push(road);
 
-  detectJunctions(road);
-
-  for (let lane = 0; lane < road.lanes.length; lane++) {
+  for (
+    let lane = 0;
+    lane < road.lanes.length;
+    lane++
+  ) {
     const laneInfo = road.lanes[lane];
 
     const vehicleCount = Math.max(
       1,
-      Math.min(4, Math.floor(curveLength / 900))
+      Math.min(4, Math.floor(curveLength / 1100))
     );
 
     for (let i = 0; i < vehicleCount; i++) {
       const vehicleInfo =
         VEHICLE_TYPES[
-          (lane * 3 + i * 5) % VEHICLE_TYPES.length
+          (lane * 3 + i * 5) %
+          VEHICLE_TYPES.length
         ];
 
       const mesh = makeVehicle(THREE, vehicleInfo);
@@ -665,8 +523,6 @@ export function addTrafficToRoad(
 
   console.log(
     "Traffic added:",
-    road.junctions.length,
-    "junctions;",
     activeVehicles.length,
     "active vehicles."
   );
