@@ -227,21 +227,20 @@ export function setupPlayer(scene, camera) {
     ) {
       return false;
     }
+for (const object of scene.children) {
+  if (
+    object === player ||
+    !object.userData ||
+    !object.userData.kind ||
+    object.userData.kind === "pedestrian" ||
+    object.userData.kind === "vehicle" ||
+    object.userData.kind === "road" ||
+    object.userData.kind === "roadMarking"
+  ) {
+    continue;
+  }
 
-    for (const object of scene.children) {
-      if (
-  object === player ||
-  !object.userData ||
-  !object.userData.kind ||
-  object.userData.kind === "pedestrian" ||
-  object.userData.kind === "road" ||
-  object.userData.kind === "roadMarking"
-) {
-  continue;
-}
-
-      obstacleBox.setFromObject(object);
-
+  obstacleBox.setFromObject(object);
       const minX = obstacleBox.min.x - PLAYER_RADIUS;
       const maxX = obstacleBox.max.x + PLAYER_RADIUS;
       const minZ = obstacleBox.min.z - PLAYER_RADIUS;
