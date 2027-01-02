@@ -12,6 +12,11 @@ const ENDPOINT_LIMIT = 350;
 const LANE_TOLERANCE = 5;
 const MAX_VEHICLES_PER_ROAD = 18;
 
+// Pedestrian safety settings
+const PEDESTRIAN_DETECTION_DISTANCE = 260;
+const PEDESTRIAN_STOP_DISTANCE = 100;
+const PEDESTRIAN_LANE_TOLERANCE = 55;
+
 const VEHICLE_TYPES = [
   { type: "car", color: 0xe53935, speed: 210 },
   { type: "car", color: 0x1976d2, speed: 220 },
@@ -167,6 +172,7 @@ function addVehicle(THREE, scene, road, lane, startT = null) {
 
   const vehicle = {
     THREE,
+    scene,
     road,
     mesh,
     curve: road.curve,
@@ -261,7 +267,100 @@ function getVehicleAhead(vehicle) {
     : null;
 }
 
+/*
+ * Find a pedestrian ahead of the vehicle.
+ * Pedestrians must have:
+ * person.userData.kind = "pedestrian"
+ */
+function getPedestrianAheadDistance(vehicle) {
+  const people = vehicle.scene.children.filter(
+    object =>
+      object.userData &&
+      object.userData.kind === "pedestrian"
+  );
+
+  let closestAhead = Infinity;
+
+  for (const person of people) {
+    let nearestT = 0;
+    let nearestDistance = Infinity;
+
+    // Find the closest point on this road to the pedestrian.
+    for (let i = 0; i <= 100; i++) {
+      const t = i / 100;
+
+      const point = vehicle.curve.getPointAt(t);
+
+      const tangent = vehicle.curve
+        .getTangentAt(t)
+        .normalize();
+
+      const side = new vehicle.THREE.Vector3()
+        .crossVectors(
+          tangent,
+          new vehicle.THREE.Vector3(0, 1, 0)
+        )
+        .normalize();
+
+      const lanePoint = point.clone().addScaledVector(
+        side,
+        vehicle.laneOffset
+      );
+
+      const distance = Math.hypot(
+        person.position.x - lanePoint.x,
+        person.position.z - lanePoint.z
+      );
+
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+        nearestT = t;
+      }
+    }
+
+    if (
+      nearestDistance > PEDESTRIAN_LANE_TOLERANCE
+    ) continue;
+
+    const ahead = vehicle.direction > 0
+      ? nearestT - vehicle.t
+      : vehicle.t - nearestT;
+
+    if (ahead < -0.01) continue;
+
+    const distanceAhead =
+      Math.max(0, ahead * vehicle.curveLength);
+
+    closestAhead = Math.min(
+      closestAhead,
+      distanceAhead
+    );
+  }
+
+  return closestAhead;
+}
+
 function getSafeSpeed(vehicle) {
+  const pedestrianDistance =
+    getPedestrianAheadDistance(vehicle);
+
+  if (
+    pedestrianDistance <
+    PEDESTRIAN_DETECTION_DISTANCE
+  ) {
+    const availableDistance =
+      pedestrianDistance - PEDESTRIAN_STOP_DISTANCE;
+
+    if (availableDistance <= 0) {
+      return 0;
+    }
+
+    return Math.min(
+      vehicle.speed,
+      availableDistance * 0.8
+    );
+  }
+
   const ahead = getVehicleAhead(vehicle);
 
   if (!ahead) return vehicle.speed;
@@ -405,6 +504,23 @@ function updateVehicle(vehicle, delta) {
     vehicle.currentSpeed * delta /
     vehicle.curveLength;
 
+  // Prevent the vehicle from moving past a pedestrian.
+  const pedestrianDistance =
+    getPedestrianAheadDistance(vehicle);
+
+  if (pedestrianDistance < Infinity) {
+    const freeSpace = Math.max(
+      0,
+      pedestrianDistance - PEDESTRIAN_STOP_DISTANCE
+    );
+
+    movement = Math.min(
+      movement,
+      freeSpace / vehicle.curveLength
+    );
+  }
+
+  // Existing vehicle-to-vehicle safety.
   const ahead = getVehicleAhead(vehicle);
 
   if (ahead) {
