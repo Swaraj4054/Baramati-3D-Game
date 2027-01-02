@@ -171,20 +171,12 @@ export function setupPlayer(scene, camera) {
     if (status) status.textContent = message;
   }
 
-  // ROAD, AIRPORT FLOOR AND GROUND HEIGHT DETECTION
+  // ROAD AND GROUND HEIGHT DETECTION
   const groundRaycaster = new THREE.Raycaster();
   const groundRayOrigin = new THREE.Vector3();
   const groundRayDirection = new THREE.Vector3(0, -1, 0);
 
   function getPlayerGroundY() {
-    const airport = window.airport;
-    if (airport && typeof airport.getGroundHeightAt === "function") {
-      const airportFloorY = airport.getGroundHeightAt(player.position);
-      if (airportFloorY !== null && airportFloorY !== undefined) {
-        return airportFloorY + 0.4;
-      }
-    }
-
     groundRayOrigin.set(
       player.position.x,
       1000,
@@ -235,12 +227,9 @@ export function setupPlayer(scene, camera) {
       return false;
     }
 
-    const airportRoot = window.airport?.root;
-
     for (const object of scene.children) {
       if (
         object === player ||
-        (airportRoot && object === airportRoot) ||
         !object.userData ||
         !object.userData.kind ||
         object.userData.kind === "pedestrian" ||
