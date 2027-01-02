@@ -1426,7 +1426,34 @@ roadJoinFloatingButton.onclick = () => {
       return;
     }
   }
+// ROAD BUTTON CONTROLS
+const startRoadButton = document.getElementById("startRoad");
+const finishRoadButton = document.getElementById("finishRoad");
+const undoRoadButton = document.getElementById("undoRoadPoint");
+const cancelRoadButton = document.getElementById("cancelRoad");
 
+if (startRoadButton) {
+  startRoadButton.onclick = () => {
+    roadMode = true;
+    placing = false;
+    roadPoints = [];
+    clearRoadMarkers();
+    updateRoadInfo();
+    say("Road Mode ON. Map par road ke points click karo.");
+  };
+}
+
+if (finishRoadButton) {
+  finishRoadButton.onclick = finishRoad;
+}
+
+if (undoRoadButton) {
+  undoRoadButton.onclick = undoRoadPoint;
+}
+
+if (cancelRoadButton) {
+  cancelRoadButton.onclick = cancelRoad;
+}
   if (command) {
     command.addEventListener("keydown", event => {
       if (event.key === "Enter") {
