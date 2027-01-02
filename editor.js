@@ -1,3 +1,4 @@
+import { addTrafficToRoad } from "./traffic.js";
 
 export function setupEditor(THREE, scene, camera, renderer) {
   const status = document.getElementById("status");
@@ -33,9 +34,11 @@ export function setupEditor(THREE, scene, camera, renderer) {
   let panPointerId = null;
   let panLastX = 0;
   let panLastY = 0;
+
   const panPlane = new THREE.Plane(
     new THREE.Vector3(0, 1, 0), 0
   );
+
   const panStartPoint = new THREE.Vector3();
   const panCurrentPoint = new THREE.Vector3();
   const panCameraTarget = new THREE.Vector3();
@@ -542,6 +545,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
     roadGroup.add(
       createRoadStrip(curve, edgeOffset, 1, 0, 1, 0xe8e8e8, 8)
     );
+
     roadGroup.add(
       createRoadStrip(curve, -edgeOffset, 1, 0, 1, 0xe8e8e8, 8)
     );
@@ -585,6 +589,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
       roadGroup.add(
         createDirectionArrow(curve, 0.25, offset, direction)
       );
+
       roadGroup.add(
         createDirectionArrow(curve, 0.75, offset, direction)
       );
@@ -600,6 +605,16 @@ export function setupEditor(THREE, scene, camera, renderer) {
 
     scene.add(roadGroup);
     generatedRoads.push(roadGroup);
+
+    // CUSTOM ROAD TRAFFIC
+    addTrafficToRoad(
+      THREE,
+      scene,
+      curve,
+      width,
+      laneCount,
+      trafficDirection
+    );
 
     roadMode = false;
     roadPoints = [];
@@ -645,7 +660,6 @@ export function setupEditor(THREE, scene, camera, renderer) {
 
     const playerButton = document.getElementById("playerMode");
 
-    // Player mode ke right-click camera controls ko preserve karo.
     if (playerButton?.textContent.includes("ON")) return;
 
     event.preventDefault();
@@ -1005,6 +1019,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
           if (widthInput) widthInput.value = settings.width ?? 100;
           if (lanesInput) lanesInput.value = settings.laneCount ?? 2;
           if (dividerInput) dividerInput.checked = settings.hasDivider ?? true;
+
           if (trafficInput) {
             trafficInput.value = settings.trafficDirection || "both";
           }
