@@ -1,4 +1,3 @@
-
 import * as THREE from "three";
 
 export function setupPlayer(scene, camera) {
@@ -172,12 +171,20 @@ export function setupPlayer(scene, camera) {
     if (status) status.textContent = message;
   }
 
-  // ROAD AND GROUND HEIGHT DETECTION
+  // ROAD, AIRPORT FLOOR AND GROUND HEIGHT DETECTION
   const groundRaycaster = new THREE.Raycaster();
   const groundRayOrigin = new THREE.Vector3();
   const groundRayDirection = new THREE.Vector3(0, -1, 0);
 
   function getPlayerGroundY() {
+    const airport = window.airport;
+    if (airport && typeof airport.getGroundHeightAt === "function") {
+      const airportFloorY = airport.getGroundHeightAt(player.position);
+      if (airportFloorY !== null && airportFloorY !== undefined) {
+        return airportFloorY + 0.4;
+      }
+    }
+
     groundRayOrigin.set(
       player.position.x,
       1000,
@@ -227,20 +234,24 @@ export function setupPlayer(scene, camera) {
     ) {
       return false;
     }
-for (const object of scene.children) {
-  if (
-    object === player ||
-    !object.userData ||
-    !object.userData.kind ||
-    object.userData.kind === "pedestrian" ||
-    object.userData.kind === "vehicle" ||
-    object.userData.kind === "road" ||
-    object.userData.kind === "roadMarking"
-  ) {
-    continue;
-  }
 
-  obstacleBox.setFromObject(object);
+    const airportRoot = window.airport?.root;
+
+    for (const object of scene.children) {
+      if (
+        object === player ||
+        (airportRoot && object === airportRoot) ||
+        !object.userData ||
+        !object.userData.kind ||
+        object.userData.kind === "pedestrian" ||
+        object.userData.kind === "vehicle" ||
+        object.userData.kind === "road" ||
+        object.userData.kind === "roadMarking"
+      ) {
+        continue;
+      }
+
+      obstacleBox.setFromObject(object);
       const minX = obstacleBox.min.x - PLAYER_RADIUS;
       const maxX = obstacleBox.max.x + PLAYER_RADIUS;
       const minZ = obstacleBox.min.z - PLAYER_RADIUS;
