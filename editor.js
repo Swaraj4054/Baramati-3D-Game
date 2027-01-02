@@ -1431,10 +1431,11 @@ roadJoinFloatingButton.onclick = () => {
             point => new THREE.Vector3(...point)
           );
 
-          finishRoad();
+                 finishRoad();
         });
+      }
 
-     if (Array.isArray(data.junctions)) {
+      if (Array.isArray(data.junctions)) {
   data.junctions.forEach(savedJunction => {
     const members = (savedJunction.members || [])
       .map(member => {
