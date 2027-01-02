@@ -1,8 +1,8 @@
-
 import * as THREE from "three";
 import { createRoadMap } from "./buildings.js";
 import { setupEditor } from "./editor.js";
 import { setupPlayer } from "./player.js";
+import { AirportController } from "./airportSystem.js";
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x9bc8e2);
@@ -36,14 +36,37 @@ const roadMap = createRoadMap(THREE, scene, message => {
   status.textContent = message;
 });
 
+const airport = new AirportController(scene, {
+  origin: { lat: 18.151, lng: 74.577 }, // Baramati reference
+  scale: 1,
+});
+airport.setWorldPosition(0, 0, 0);
+airport.spawnPassengers(20);
+
+const clock = new THREE.Clock();
+let airportModelLoaded = false;
+
+// Optional: apni real airport GLB file ka path yahan rakhein
+const AIRPORT_GLB_URL = "./assets/models/airport.glb";
+
 async function start() {
   try {
     await roadMap.load();
 
+    // Agar GLB file abhi repo mein nahi hai to game crash na ho
+    try {
+      await airport.loadRealAirportGLB(AIRPORT_GLB_URL);
+      airportModelLoaded = true;
+    } catch (glbErr) {
+      console.warn("Airport GLB not loaded yet:", glbErr.message);
+    }
+
     setupEditor(THREE, scene, camera, renderer);
     setupPlayer(scene, camera);
 
-    status.textContent = "Baramati 3D Editor and Player ready!";
+    status.textContent = airportModelLoaded
+      ? "Baramati 3D Editor, Player, and Airport ready!"
+      : "Baramati 3D Editor and Player ready! (Add airport.glb to show real model)";
   } catch (error) {
     console.error(error);
     status.textContent = "Loading failed: " + error.message;
@@ -52,6 +75,8 @@ async function start() {
 
 function animate() {
   requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  airport.update(dt);
   renderer.render(scene, camera);
 }
 
