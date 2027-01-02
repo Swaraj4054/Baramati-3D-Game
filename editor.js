@@ -480,87 +480,147 @@ export function setupEditor(THREE, scene, camera, renderer) {
     return group;
   }
 
-  function makeJoinSurface(roadA, roadB, joinInfo) {
-    const pointA = joinInfo.pointA.clone();
-    const pointB = joinInfo.pointB.clone();
+  
+function makeJoinSurface(roadA, roadB, joinInfo) {
+  const junctionData = getTrafficJunctionData();
 
-    const pointsA = roadA.userData.roadPoints.map(
-      p => new THREE.Vector3(...p)
-    );
-    const pointsB = roadB.userData.roadPoints.map(
-      p => new THREE.Vector3(...p)
-    );
+  const savedJunction = junctionData.find(
+    item => item.id === joinInfo.junctionId
+  );
 
-    const curveA = createRoadCurve(pointsA);
-    const curveB = createRoadCurve(pointsB);
+  let members = [];
 
-   const tangentA = curveA.getTangentAt(
-  Number.isFinite(joinInfo.tA)
-    ? joinInfo.tA
-    : (joinInfo.endA === 0 ? 0 : 1)
-).normalize();
+  if (savedJunction) {
+    members = savedJunction.members
+      .map(member => {
+        const road = generatedRoads[member.roadIndex];
+        if (!road) return null;
 
-const tangentB = curveB.getTangentAt(
-  Number.isFinite(joinInfo.tB)
-    ? joinInfo.tB
-    : (joinInfo.endB === 0 ? 0 : 1)
-).normalize();
-    const sideA = new THREE.Vector3()
-      .crossVectors(tangentA, new THREE.Vector3(0, 1, 0))
-      .normalize();
+        const points = road.userData.roadPoints.map(
+          p => new THREE.Vector3(...p)
+        );
 
-    const sideB = new THREE.Vector3()
-      .crossVectors(tangentB, new THREE.Vector3(0, 1, 0))
-      .normalize();
+        const curve = createRoadCurve(points);
+        const t = Math.max(0, Math.min(1, member.t));
 
-    const halfA = roadA.userData.roadSettings.width / 2;
-    const halfB = roadB.userData.roadSettings.width / 2;
+        const center = curve.getPointAt(t);
+        const tangent = curve.getTangentAt(t).normalize();
 
-    const vertices = [
-      pointA.x + sideA.x * halfA, 6.15,
-      pointA.z + sideA.z * halfA,
+        const side = new THREE.Vector3()
+          .crossVectors(tangent, new THREE.Vector3(0, 1, 0))
+          .normalize();
 
-      pointA.x - sideA.x * halfA, 6.15,
-      pointA.z - sideA.z * halfA,
+        const halfWidth = road.userData.roadSettings.width / 2;
 
-      pointB.x - sideB.x * halfB, 6.15,
-      pointB.z - sideB.z * halfB,
-
-      pointB.x + sideB.x * halfB, 6.15,
-      pointB.z + sideB.z * halfB
-    ];
-
-    const geometry = new THREE.BufferGeometry();
-
-    geometry.setAttribute(
-      "position",
-      new THREE.Float32BufferAttribute(vertices, 3)
-    );
-
-    geometry.setIndex([0, 1, 2, 0, 2, 3]);
-    geometry.computeVertexNormals();
-
-    const surface = new THREE.Mesh(
-      geometry,
-      new THREE.MeshStandardMaterial({
-        color: 0x292d32,
-        roughness: 1,
-        metalness: 0,
-        side: THREE.DoubleSide
+        return {
+          left: center.clone().addScaledVector(side, halfWidth),
+          right: center.clone().addScaledVector(side, -halfWidth),
+          center
+        };
       })
-    );
-
-    surface.userData.kind = "roadJoinSurface";
-    scene.add(surface);
-
-    roadJoins.push({
-      roadA,
-      roadB,
-      surface
-    });
-
-    return surface;
+      .filter(Boolean);
   }
+
+  if (members.length < 2) {
+    return null;
+  }
+
+  // Junction ka common center
+  const center = new THREE.Vector3();
+
+  for (const member of members) {
+    center.add(member.center);
+  }
+
+  center.divideScalar(members.length);
+  center.y = 6.2;
+
+  // Har road ke dono edges collect karo
+  const boundary = [];
+
+  for (const member of members) {
+    for (const point of [member.left, member.right]) {
+      point.y = 6.2;
+
+      boundary.push({
+        point,
+        angle: Math.atan2(
+          point.z - center.z,
+          point.x - center.x
+        )
+      });
+    }
+  }
+
+  // Boundary ko clockwise order mein arrange karo
+  boundary.sort((a, b) => a.angle - b.angle);
+
+  const vertices = [
+    center.x, center.y, center.z
+  ];
+
+  for (const item of boundary) {
+    vertices.push(
+      item.point.x,
+      item.point.y,
+      item.point.z
+    );
+  }
+
+  const indices = [];
+
+  for (let i = 0; i < boundary.length; i++) {
+    const a = 1 + i;
+    const b = 1 + ((i + 1) % boundary.length);
+
+    indices.push(0, a, b);
+  }
+
+  const geometry = new THREE.BufferGeometry();
+
+  geometry.setAttribute(
+    "position",
+    new THREE.Float32BufferAttribute(vertices, 3)
+  );
+
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+
+  // Purana surface replace karo
+  if (joinInfo.junctionId) {
+    for (let i = roadJoins.length - 1; i >= 0; i--) {
+      const old = roadJoins[i];
+
+      if (old.junctionId === joinInfo.junctionId) {
+        old.surface.parent?.remove(old.surface);
+        old.surface.geometry.dispose();
+        roadJoins.splice(i, 1);
+      }
+    }
+  }
+
+  const surface = new THREE.Mesh(
+    geometry,
+    new THREE.MeshStandardMaterial({
+      color: 0x292d32,
+      roughness: 1,
+      metalness: 0,
+      side: THREE.DoubleSide
+    })
+  );
+
+  surface.userData.kind = "roadJoinSurface";
+  scene.add(surface);
+
+  roadJoins.push({
+    roadA,
+    roadB,
+    junctionId: joinInfo.junctionId,
+    surface
+  });
+
+  return surface;
+}
 
   function joinSelectedRoads() {
     if (roadsToJoin.length !== 2) {
@@ -1408,12 +1468,13 @@ roadJoinFloatingButton.onclick = () => {
     for (let i = 1; i < members.length; i++) {
       const other = members[i];
 
-      makeJoinSurface(anchor.road, other.road, {
-        pointA: anchor.point,
-        pointB: other.point,
-        tA: anchor.t,
-        tB: other.t
-      });
+    makeJoinSurface(anchor.road, other.road, {
+  pointA: anchor.point,
+  pointB: other.point,
+  tA: anchor.t,
+  tB: other.t,
+  junctionId: savedJunction.id
+});
     }
   });
 
