@@ -1,7 +1,9 @@
 import {
   addTrafficToRoad,
   removeTrafficFromRoad,
-  joinTrafficRoads
+  joinTrafficRoads,
+  getTrafficJunctionData,
+  restoreTrafficJunction
 } from "./traffic.js";
 
 export function setupEditor(THREE, scene, camera, renderer) {
@@ -492,14 +494,17 @@ export function setupEditor(THREE, scene, camera, renderer) {
     const curveA = createRoadCurve(pointsA);
     const curveB = createRoadCurve(pointsB);
 
-    const tangentA = curveA.getTangentAt(
-      joinInfo.endA === 0 ? 0 : 1
-    ).normalize();
+   const tangentA = curveA.getTangentAt(
+  Number.isFinite(joinInfo.tA)
+    ? joinInfo.tA
+    : (joinInfo.endA === 0 ? 0 : 1)
+).normalize();
 
-    const tangentB = curveB.getTangentAt(
-      joinInfo.endB === 0 ? 0 : 1
-    ).normalize();
-
+const tangentB = curveB.getTangentAt(
+  Number.isFinite(joinInfo.tB)
+    ? joinInfo.tB
+    : (joinInfo.endB === 0 ? 0 : 1)
+).normalize();
     const sideA = new THREE.Vector3()
       .crossVectors(tangentA, new THREE.Vector3(0, 1, 0))
       .normalize();
@@ -563,8 +568,17 @@ export function setupEditor(THREE, scene, camera, renderer) {
       return;
     }
 
-    const [roadA, roadB] = roadsToJoin;
-    const result = joinTrafficRoads(roadA, roadB);
+   const [pickA, pickB] = roadsToJoin;
+
+const roadA = pickA.road;
+const roadB = pickB.road;
+
+const result = joinTrafficRoads(
+  roadA,
+  roadB,
+  pickA.point,
+  pickB.point
+);
 
     if (!result.success) {
       say(result.message);
@@ -637,10 +651,12 @@ export function setupEditor(THREE, scene, camera, renderer) {
         settings: road.userData.roadSettings
       })),
       joins: roadJoins.map(join => ({
-        roadA: generatedRoads.indexOf(join.roadA),
-        roadB: generatedRoads.indexOf(join.roadB)
-      })).filter(join => join.roadA >= 0 && join.roadB >= 0)
-    };
+  roadA: generatedRoads.indexOf(join.roadA),
+  roadB: generatedRoads.indexOf(join.roadB)
+})).filter(join => join.roadA >= 0 && join.roadB >= 0),
+
+junctions: getTrafficJunctionData()
+};
 
     try {
       localStorage.setItem(
@@ -827,7 +843,9 @@ export function setupEditor(THREE, scene, camera, renderer) {
       road = road.parent;
     }
 
-    return generatedRoads.includes(road) ? road : null;
+    return generatedRoads.includes(road)
+  ? { road, point: hits[0].point.clone() }
+  : null;
   }
 
   // RIGHT CLICK + DRAG = FREE MAP PAN
@@ -953,35 +971,56 @@ export function setupEditor(THREE, scene, camera, renderer) {
       say("Selected. Drag to move, Q/E to rotate, +/- to resize.");
 
     } else {
-      const road = findRoadAt(event);
+      const roadHit = findRoadAt(event);
 
-      if (road) {
+if (roadHit) {
+  const road = roadHit.road;
+
   selectedRoad = road;
   updateFloatingJoinButton(road);
   selectObject(null);
-        
-        if (event.ctrlKey) {
-          if (!roadsToJoin.includes(road)) {
-            if (roadsToJoin.length >= 2) roadsToJoin = [];
-            roadsToJoin.push(road);
-          } else {
-            roadsToJoin = roadsToJoin.filter(item => item !== road);
-          }
 
-          updateJoinButtonLabel();
+  if (event.ctrlKey) {
+    const existingIndex = roadsToJoin.findIndex(
+      item => item.road === road
+    );
 
-          say("Join selection: " + roadsToJoin.length +
-            "/2 roads. Doosri road par Ctrl + Click karo.");
-
-        } else {
-          roadsToJoin = [road];
-          updateJoinButtonLabel();
-
-          say("Road selected. Doosri road ke liye Ctrl + Click karo, phir Join Roads dabao.");
-        }
-
-        return;
+    if (existingIndex !== -1) {
+      roadsToJoin.splice(existingIndex, 1);
+    } else {
+      if (roadsToJoin.length >= 2) {
+        roadsToJoin.shift();
       }
+
+      roadsToJoin.push({
+        road,
+        point: roadHit.point
+      });
+    }
+
+    updateJoinButtonLabel();
+
+    say(
+      "Join selection: " +
+      roadsToJoin.length +
+      "/2. Dono roads ke junction points select karo."
+    );
+
+  } else {
+    roadsToJoin = [{
+      road,
+      point: roadHit.point
+    }];
+
+    updateJoinButtonLabel();
+
+    say(
+      "Road point selected. Doosri road ke junction point par Ctrl + Click karo."
+    );
+  }
+
+  return;
+}
 
    selectedRoad = null;
 updateFloatingJoinButton(null);
