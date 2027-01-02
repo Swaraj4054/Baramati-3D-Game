@@ -1,4 +1,3 @@
-
 export function createRoadMap(THREE, scene, onStatus = () => {}) {
   function load() {
     return new Promise((resolve, reject) => {
@@ -155,11 +154,25 @@ export function createRoadMap(THREE, scene, onStatus = () => {}) {
 
             scene.add(roadOverlay);
 
+            // Helper: convert normalized image coords (u: 0..1 left->right, v: 0..1 top->bottom) to world (x, z)
+            const uvToWorld = (u, v, y = 3) => ({
+              x: (u - 0.5) * worldW,
+              y,
+              z: (v - 0.5) * worldH
+            });
+
+            // Baramati Airport / Aviation Academy approx anchor (top-right / NE of map)
+            const airportAnchor = uvToWorld(0.90, 0.24, 3);
+
             onStatus("Orange roads traced successfully!");
 
             resolve({
               roads: 1,
-              detectedRoadPixels: roadPixelCount
+              detectedRoadPixels: roadPixelCount,
+              worldW,
+              worldH,
+              uvToWorld,
+              airportAnchor
             });
 
           } catch (error) {
