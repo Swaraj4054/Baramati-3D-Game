@@ -581,6 +581,40 @@ export function setupEditor(THREE, scene, camera, renderer) {
   }
 
   function updateJoinButtonLabel() {
+    function updateFloatingJoinButton(road) {
+  if (!road) {
+    roadJoinFloatingButton.style.display = "none";
+    return;
+  }
+
+  const points = road.userData.roadPoints.map(
+    p => new THREE.Vector3(...p)
+  );
+
+  const center = createRoadCurve(points).getPointAt(0.5);
+  center.y = 30;
+
+  camera.updateMatrixWorld();
+
+  const screenPosition = center.clone().project(camera);
+
+  if (screenPosition.z < -1 || screenPosition.z > 1) {
+    roadJoinFloatingButton.style.display = "none";
+    return;
+  }
+
+  const rect = canvas.getBoundingClientRect();
+
+  const x = rect.left +
+    (screenPosition.x * 0.5 + 0.5) * rect.width;
+
+  const y = rect.top +
+    (-screenPosition.y * 0.5 + 0.5) * rect.height;
+
+  roadJoinFloatingButton.style.left = `${x - 55}px`;
+  roadJoinFloatingButton.style.top = `${y - 25}px`;
+  roadJoinFloatingButton.style.display = "block";
+}
     if (joinRoadButton) {
       joinRoadButton.textContent =
         "🔗 Join Roads (" + roadsToJoin.length + "/2)";
@@ -886,6 +920,7 @@ export function setupEditor(THREE, scene, camera, renderer) {
 
       const obj = makeObject(objectType.value, point);
       selectedRoad = null;
+      updateFloatingJoinButton(null);
       selectObject(obj);
       placing = false;
 
@@ -913,9 +948,10 @@ export function setupEditor(THREE, scene, camera, renderer) {
       const road = findRoadAt(event);
 
       if (road) {
-        selectedRoad = road;
-        selectObject(null);
-
+  selectedRoad = road;
+  updateFloatingJoinButton(road);
+  selectObject(null);
+        
         if (event.ctrlKey) {
           if (!roadsToJoin.includes(road)) {
             if (roadsToJoin.length >= 2) roadsToJoin = [];
@@ -939,10 +975,11 @@ export function setupEditor(THREE, scene, camera, renderer) {
         return;
       }
 
-      selectedRoad = null;
+   selectedRoad = null;
+updateFloatingJoinButton(null);
 
-      if (selected) {
-        saveHistory();
+if (selected) {
+  saveHistory();
         selected.position.x = point.x;
         selected.position.z = point.z;
         say("Selected object moved.");
@@ -1060,6 +1097,23 @@ export function setupEditor(THREE, scene, camera, renderer) {
   }
 
   const joinRoadButton = document.createElement("button");
+  const roadJoinFloatingButton = document.createElement("button");
+
+roadJoinFloatingButton.id = "roadJoinFloatingButton";
+roadJoinFloatingButton.textContent = "🔗 JOIN";
+roadJoinFloatingButton.style.position = "fixed";
+roadJoinFloatingButton.style.zIndex = "20";
+roadJoinFloatingButton.style.width = "110px";
+roadJoinFloatingButton.style.display = "none";
+roadJoinFloatingButton.style.background = "#22b573";
+roadJoinFloatingButton.style.color = "white";
+roadJoinFloatingButton.style.fontWeight = "bold";
+
+document.body.appendChild(roadJoinFloatingButton);
+
+roadJoinFloatingButton.onclick = () => {
+  joinSelectedRoads();
+};
   joinRoadButton.id = "joinRoads";
   joinRoadButton.className = "primary";
   joinRoadButton.textContent = "🔗 Join Roads (0/2)";
