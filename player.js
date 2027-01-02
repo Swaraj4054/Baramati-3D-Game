@@ -230,13 +230,15 @@ export function setupPlayer(scene, camera) {
 
     for (const object of scene.children) {
       if (
-        !object.userData ||
-        !object.userData.kind ||
-        object.userData.kind === "road" ||
-        object.userData.kind === "roadMarking"
-      ) {
-        continue;
-      }
+  object === player ||
+  !object.userData ||
+  !object.userData.kind ||
+  object.userData.kind === "pedestrian" ||
+  object.userData.kind === "road" ||
+  object.userData.kind === "roadMarking"
+) {
+  continue;
+}
 
       obstacleBox.setFromObject(object);
 
