@@ -1,21 +1,24 @@
 
 const activeVehicles = [];
 const roadNetwork = [];
+const junctionNetwork = [];
 
 let animationStarted = false;
 let lastTime = 0;
 let spawnTimer = 0;
+let junctionCounter = 0;
 
 const SAFE_GAP = 110;
 const FOLLOW_DISTANCE = 360;
-const ENDPOINT_LIMIT = 350;
 const LANE_TOLERANCE = 5;
 const MAX_VEHICLES_PER_ROAD = 18;
 
-// Pedestrian safety settings
 const PEDESTRIAN_DETECTION_DISTANCE = 260;
 const PEDESTRIAN_STOP_DISTANCE = 100;
 const PEDESTRIAN_LANE_TOLERANCE = 55;
+
+const JUNCTION_MATCH_DISTANCE = 220;
+const JUNCTION_STOP_DISTANCE = 18;
 
 const VEHICLE_TYPES = [
   { type: "car", color: 0xe53935, speed: 210 },
@@ -144,20 +147,283 @@ function laneData(width, laneCount, trafficDirection) {
   return lanes;
 }
 
-function roadEndpoint(road, end) {
-  return road.curve.getPointAt(end === 0 ? 0 : 1);
-}
-
-function findConnection(road, end) {
-  return road.connections.find(
-    item => item.end === end
-  ) || null;
-}
-
 function vehicleCountOnRoad(road) {
   return activeVehicles.filter(
     vehicle => vehicle.road === road
   ).length;
+}
+
+function clampT(t) {
+  return Math.max(0, Math.min(1, t));
+}
+
+/*
+ * Find the closest position on a road curve.
+ * Returns normalized curve parameter t.
+ */
+function projectPointToRoad(road, point) {
+  if (!point || !road || !road.curve) return null;
+
+  let bestT = 0;
+  let bestDistance = Infinity;
+
+  const samples = 300;
+
+  for (let i = 0; i <= samples; i++) {
+    const t = i / samples;
+    const curvePoint = road.curve.getPointAt(t);
+    const distance = curvePoint.distanceTo(point);
+
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      bestT = t;
+    }
+  }
+
+  // Refine the closest point around the best sample.
+  let step = 1 / samples;
+
+  for (let pass = 0; pass < 5; pass++) {
+    const candidates = [
+      clampT(bestT - step),
+      bestT,
+      clampT(bestT + step)
+    ];
+
+    for (const t of candidates) {
+      const curvePoint = road.curve.getPointAt(t);
+      const distance = curvePoint.distanceTo(point);
+
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        bestT = t;
+      }
+    }
+
+    step /= 2;
+  }
+
+  return {
+    t: bestT,
+    point: road.curve.getPointAt(bestT),
+    distance: bestDistance
+  };
+}
+
+function getRoadByGroup(group) {
+  return roadNetwork.find(road => road.group === group) || null;
+}
+
+function getJunctionForRoadAt(road, t, tolerance = JUNCTION_MATCH_DISTANCE) {
+  let best = null;
+  let bestDistance = Infinity;
+
+  for (const junction of junctionNetwork) {
+    const member = junction.members.find(
+      item => item.road === road
+    );
+
+    if (!member) continue;
+
+    const distance =
+      Math.abs(member.t - t) * road.curveLength;
+
+    if (distance <= tolerance && distance < bestDistance) {
+      best = junction;
+      bestDistance = distance;
+    }
+  }
+
+  return best;
+}
+
+function getJunctionMember(junction, road) {
+  return junction.members.find(
+    item => item.road === road
+  ) || null;
+}
+
+function addJunctionMember(junction, road, t) {
+  if (!junction || !road) return false;
+
+  const existing = getJunctionMember(junction, road);
+
+  if (existing) {
+    existing.t = t;
+    return true;
+  }
+
+  junction.members.push({
+    road,
+    t: clampT(t)
+  });
+
+  road.junctions.push({
+    junction,
+    t: clampT(t)
+  });
+
+  return true;
+}
+
+function removeJunctionMember(junction, road) {
+  junction.members = junction.members.filter(
+    member => member.road !== road
+  );
+
+  road.junctions = road.junctions.filter(
+    item => item.junction !== junction
+  );
+
+  if (junction.members.length < 2) {
+    junctionNetwork.splice(
+      junctionNetwork.indexOf(junction),
+      1
+    );
+
+    for (const member of junction.members) {
+      member.road.junctions =
+        member.road.junctions.filter(
+          item => item.junction !== junction
+        );
+    }
+  }
+}
+
+function createJunction(point) {
+  const junction = {
+    id: `junction-${++junctionCounter}`,
+    point: point.clone(),
+    members: []
+  };
+
+  junctionNetwork.push(junction);
+
+  return junction;
+}
+
+/*
+ * Add two roads to a shared junction.
+ *
+ * pointA and pointB are THREE.Vector3 positions clicked
+ * on the respective road surfaces.
+ *
+ * Existing two-argument calls are also supported.
+ */
+export function joinTrafficRoads(
+  groupA,
+  groupB,
+  pointA = null,
+  pointB = null,
+  existingJunctionId = null
+) {
+  const roadA = getRoadByGroup(groupA);
+  const roadB = getRoadByGroup(groupB);
+
+  if (!roadA || !roadB || roadA === roadB) {
+    return {
+      success: false,
+      message: "Dono alag generated roads select karo."
+    };
+  }
+
+  let projectedA;
+  let projectedB;
+
+  if (pointA && pointB) {
+    projectedA = projectPointToRoad(roadA, pointA);
+    projectedB = projectPointToRoad(roadB, pointB);
+  } else {
+    // Backward compatibility: old endpoint-based call.
+    const options = [];
+
+    for (const tA of [0, 1]) {
+      for (const tB of [0, 1]) {
+        const a = roadA.curve.getPointAt(tA);
+        const b = roadB.curve.getPointAt(tB);
+
+        options.push({
+          tA,
+          tB,
+          pointA: a,
+          pointB: b,
+          distance: a.distanceTo(b)
+        });
+      }
+    }
+
+    options.sort((a, b) => a.distance - b.distance);
+
+    projectedA = {
+      t: options[0].tA,
+      point: options[0].pointA
+    };
+
+    projectedB = {
+      t: options[0].tB,
+      point: options[0].pointB
+    };
+  }
+
+  if (!projectedA || !projectedB) {
+    return {
+      success: false,
+      message: "Road par clicked point locate nahi hua."
+    };
+  }
+
+  const tA = clampT(projectedA.t);
+  const tB = clampT(projectedB.t);
+
+  const actualA = roadA.curve.getPointAt(tA);
+  const actualB = roadB.curve.getPointAt(tB);
+
+  const junctionPoint = actualA.clone().add(actualB).multiplyScalar(0.5);
+
+  let junction = null;
+
+  if (existingJunctionId) {
+    junction = junctionNetwork.find(
+      item => item.id === existingJunctionId
+    ) || null;
+  }
+
+  // Reuse a junction already located near either clicked point.
+  if (!junction) {
+    junction =
+      getJunctionForRoadAt(roadA, tA) ||
+      getJunctionForRoadAt(roadB, tB);
+  }
+
+  if (!junction) {
+    junction = createJunction(junctionPoint);
+  }
+
+  const memberA = getJunctionMember(junction, roadA);
+  const memberB = getJunctionMember(junction, roadB);
+
+  if (memberA && memberB) {
+    return {
+      success: false,
+      message: "Ye dono roads is junction se pehle hi connected hain."
+    };
+  }
+
+  addJunctionMember(junction, roadA, tA);
+  addJunctionMember(junction, roadB, tB);
+
+  junction.point.copy(junctionPoint);
+
+  return {
+    success: true,
+    message: "Roads junction se connect ho gaye.",
+    junctionId: junction.id,
+    pointA: actualA.clone(),
+    pointB: actualB.clone(),
+    point: junctionPoint.clone(),
+    tA,
+    tB
+  };
 }
 
 function addVehicle(THREE, scene, road, lane, startT = null) {
@@ -196,14 +462,12 @@ function addVehicle(THREE, scene, road, lane, startT = null) {
 }
 
 function updateVehiclePosition(vehicle) {
-  const point = vehicle.curve.getPointAt(
-    Math.max(0, Math.min(1, vehicle.t))
-  );
+  const t = clampT(vehicle.t);
+
+  const point = vehicle.curve.getPointAt(t);
 
   const tangent = vehicle.curve
-    .getTangentAt(
-      Math.max(0, Math.min(1, vehicle.t))
-    )
+    .getTangentAt(t)
     .normalize();
 
   const side = new vehicle.THREE.Vector3()
@@ -269,11 +533,6 @@ function getVehicleAhead(vehicle) {
     : null;
 }
 
-/*
- * Find a pedestrian ahead of the vehicle.
- * Pedestrians must have:
- * person.userData.kind = "pedestrian"
- */
 function getPedestrianAheadDistance(vehicle) {
   const people = vehicle.scene.children.filter(
     object =>
@@ -289,7 +548,6 @@ function getPedestrianAheadDistance(vehicle) {
 
     for (let i = 0; i <= 100; i++) {
       const t = i / 100;
-
       const point = vehicle.curve.getPointAt(t);
 
       const tangent = vehicle.curve
@@ -352,9 +610,7 @@ function getSafeSpeed(vehicle) {
     const availableDistance =
       pedestrianDistance - PEDESTRIAN_STOP_DISTANCE;
 
-    if (availableDistance <= 0) {
-      return 0;
-    }
+    if (availableDistance <= 0) return 0;
 
     return Math.min(
       vehicle.speed,
@@ -375,11 +631,9 @@ function getSafeSpeed(vehicle) {
   const minimumGap =
     SAFE_GAP + (ownLength + leadLength) / 2;
 
-  const gap = ahead.distance;
+  if (ahead.distance <= minimumGap) return 0;
 
-  if (gap <= minimumGap) return 0;
-
-  if (gap >= FOLLOW_DISTANCE) {
+  if (ahead.distance >= FOLLOW_DISTANCE) {
     return vehicle.speed;
   }
 
@@ -387,7 +641,7 @@ function getSafeSpeed(vehicle) {
     ahead.vehicle.currentSpeed || ahead.vehicle.speed;
 
   const ratio =
-    (gap - minimumGap) /
+    (ahead.distance - minimumGap) /
     (FOLLOW_DISTANCE - minimumGap);
 
   return Math.min(
@@ -396,82 +650,142 @@ function getSafeSpeed(vehicle) {
   );
 }
 
-// Transfer vehicle to the connected road.
-function transferVehicle(vehicle, connection, extraDistance = 0) {
-  const nextRoad = connection.road;
-  const oldRoad = vehicle.road;
+function getNextJunction(vehicle) {
+  let closest = null;
+  let closestDistance = Infinity;
 
-  if (!nextRoad || !roadNetwork.includes(nextRoad)) {
-    return false;
+  for (const item of vehicle.road.junctions) {
+    const distanceT = vehicle.direction > 0
+      ? item.t - vehicle.t
+      : vehicle.t - item.t;
+
+    if (distanceT < -0.0001) continue;
+
+    const distance = Math.max(
+      0,
+      distanceT * vehicle.curveLength
+    );
+
+    if (distance < closestDistance) {
+      closestDistance = distance;
+      closest = {
+        junction: item.junction,
+        t: item.t,
+        distance
+      };
+    }
   }
 
-  const oldEnd = connection.fromEnd;
-  const newEnd = connection.toEnd;
+  return closest;
+}
 
-  const oldTangent = oldRoad.curve
-    .getTangentAt(oldEnd === 0 ? 0 : 1)
-    .normalize();
+function isLaneBlockedAt(road, lane, t, vehicle) {
+  return activeVehicles.some(other => {
+    if (other === vehicle || other.road !== road) {
+      return false;
+    }
 
-  const newTangent = nextRoad.curve
-    .getTangentAt(newEnd === 0 ? 0 : 1)
-    .normalize();
-
-  const travelVector = oldTangent.clone()
-    .multiplyScalar(vehicle.direction);
-
-  const nextDirection = newTangent.dot(travelVector) >= 0
-    ? (newEnd === 0 ? 1 : -1)
-    : (newEnd === 0 ? -1 : 1);
-
-  const nextLane = nextRoad.lanes.find(
-    lane => lane.direction === nextDirection
-  );
-
-  if (!nextLane) return false;
-
-  const newOffset = nextLane.offset;
-
-  const blocked = activeVehicles.some(other => {
-    if (
-      other === vehicle ||
-      other.road !== nextRoad
-    ) return false;
-
-    if (other.direction !== nextDirection) {
+    if (other.direction !== lane.direction) {
       return false;
     }
 
     if (
-      Math.abs(other.laneOffset - newOffset) >
+      Math.abs(other.laneOffset - lane.offset) >
       LANE_TOLERANCE
     ) {
       return false;
     }
 
-    const distance =
-      Math.abs(
-        other.t - (newEnd === 0 ? 0 : 1)
-      ) * nextRoad.curveLength;
-
-    return distance < SAFE_GAP + 100;
+    return (
+      Math.abs(other.t - t) * road.curveLength <
+      SAFE_GAP + 100
+    );
   });
+}
 
-  if (blocked) return false;
+/*
+ * Select a connected road and lane based on direction.
+ * Roads are ranked by how smoothly their direction follows
+ * the vehicle's current travel direction.
+ */
+function chooseJunctionExit(vehicle, junction) {
+  const sourceTangent = vehicle.curve
+    .getTangentAt(vehicle.t)
+    .normalize();
+
+  const travelVector = sourceTangent
+    .clone()
+    .multiplyScalar(vehicle.direction);
+
+  const candidates = [];
+
+  for (const member of junction.members) {
+    const nextRoad = member.road;
+
+    if (
+      nextRoad === vehicle.road ||
+      !roadNetwork.includes(nextRoad)
+    ) {
+      continue;
+    }
+
+    const tangent = nextRoad.curve
+      .getTangentAt(member.t)
+      .normalize();
+
+    for (const lane of nextRoad.lanes) {
+      const nextTravel = tangent
+        .clone()
+        .multiplyScalar(lane.direction);
+
+      const score = travelVector.dot(nextTravel);
+
+      candidates.push({
+        road: nextRoad,
+        t: member.t,
+        lane,
+        score
+      });
+    }
+  }
+
+  candidates.sort((a, b) => b.score - a.score);
+
+  for (const candidate of candidates) {
+    if (isLaneBlockedAt(
+      candidate.road,
+      candidate.lane,
+      candidate.t,
+      vehicle
+    )) {
+      continue;
+    }
+
+    return candidate;
+  }
+
+  return null;
+}
+
+function transferAtJunction(vehicle, junction, extraDistance = 0) {
+  const exit = chooseJunctionExit(vehicle, junction);
+
+  if (!exit) return false;
+
+  const nextRoad = exit.road;
+  const nextLane = exit.lane;
 
   vehicle.road = nextRoad;
   vehicle.curve = nextRoad.curve;
   vehicle.curveLength = nextRoad.curveLength;
-  vehicle.direction = nextDirection;
-  vehicle.laneOffset = newOffset;
+  vehicle.direction = nextLane.direction;
+  vehicle.laneOffset = nextLane.offset;
 
-  const progress = Math.max(
-    0.002,
-    extraDistance / nextRoad.curveLength
+  vehicle.t = clampT(
+    exit.t +
+    vehicle.direction *
+    (extraDistance / nextRoad.curveLength)
   );
-
-  vehicle.t = newEnd === 0
-    ? progress
-    : 1 - progress;
 
   updateVehiclePosition(vehicle);
 
@@ -507,10 +821,8 @@ function updateVehicle(vehicle, delta) {
       rate * delta
     );
 
-  // Movement is measured in world units.
   let movement = vehicle.currentSpeed * delta;
 
-  // Prevent the vehicle from moving past a pedestrian.
   const pedestrianDistance =
     getPedestrianAheadDistance(vehicle);
 
@@ -520,13 +832,9 @@ function updateVehicle(vehicle, delta) {
       pedestrianDistance - PEDESTRIAN_STOP_DISTANCE
     );
 
-    movement = Math.min(
-      movement,
-      freeSpace
-    );
+    movement = Math.min(movement, freeSpace);
   }
 
-  // Existing vehicle-to-vehicle safety.
   const ahead = getVehicleAhead(vehicle);
 
   if (ahead) {
@@ -544,10 +852,56 @@ function updateVehicle(vehicle, delta) {
       ahead.distance - minGap
     );
 
-    movement = Math.min(
-      movement,
-      freeSpace
+    movement = Math.min(movement, freeSpace);
+  }
+
+  const nextJunction = getNextJunction(vehicle);
+
+  // Junction is reached before the end of the road.
+  if (
+    nextJunction &&
+    movement >= Math.max(
+      0,
+      nextJunction.distance - JUNCTION_STOP_DISTANCE
+    )
+  ) {
+    const available = Math.max(
+      0,
+      nextJunction.distance - JUNCTION_STOP_DISTANCE
     );
+
+    if (movement < nextJunction.distance + 1) {
+      movement = available;
+    }
+
+    const reached =
+      nextJunction.distance <= JUNCTION_STOP_DISTANCE + movement;
+
+    if (reached) {
+      const extraDistance = Math.max(
+        0,
+        movement - nextJunction.distance
+      );
+
+      const transferred = transferAtJunction(
+        vehicle,
+        nextJunction.junction,
+        extraDistance
+      );
+
+      if (transferred) return;
+
+      // Wait before the junction if no exit lane is available.
+      vehicle.t = clampT(
+        nextJunction.t -
+        vehicle.direction *
+        (JUNCTION_STOP_DISTANCE / vehicle.curveLength)
+      );
+
+      vehicle.currentSpeed = 0;
+      updateVehiclePosition(vehicle);
+      return;
+    }
   }
 
   const movementT = movement / vehicle.curveLength;
@@ -558,35 +912,7 @@ function updateVehicle(vehicle, delta) {
   if (nextT > 1 || nextT < 0) {
     const end = nextT > 1 ? 1 : 0;
 
-    const connection = findConnection(
-      vehicle.road,
-      end
-    );
-
-    if (connection) {
-      const extraDistance =
-        Math.abs(nextT - end) * vehicle.curveLength;
-
-      const transferred = transferVehicle(
-        vehicle,
-        {
-          ...connection,
-          fromEnd: end
-        },
-        extraDistance
-      );
-
-      if (transferred) return;
-
-      // Wait at the joined endpoint if the next road is blocked.
-      vehicle.t = end;
-      vehicle.currentSpeed = 0;
-
-      updateVehiclePosition(vehicle);
-      return;
-    }
-
-    // No connected road at this endpoint.
+    // No junction at this road end: remove the vehicle.
     removeVehicle(vehicle);
     return;
   }
@@ -737,7 +1063,7 @@ export function addTrafficToRoad(
       laneCount,
       trafficDirection
     ),
-    connections: []
+    junctions: []
   };
 
   roadNetwork.push(road);
@@ -759,99 +1085,16 @@ export function addTrafficToRoad(
   );
 }
 
-export function joinTrafficRoads(groupA, groupB) {
-  const roadA = roadNetwork.find(
-    road => road.group === groupA
-  );
-
-  const roadB = roadNetwork.find(
-    road => road.group === groupB
-  );
-
-  if (!roadA || !roadB || roadA === roadB) {
-    return {
-      success: false,
-      message: "Dono alag generated roads select karo."
-    };
-  }
-
-  const options = [];
-
-  for (const endA of [0, 1]) {
-    for (const endB of [0, 1]) {
-      const pointA = roadEndpoint(roadA, endA);
-      const pointB = roadEndpoint(roadB, endB);
-
-      options.push({
-        endA,
-        endB,
-        pointA,
-        pointB,
-        distance: pointA.distanceTo(pointB)
-      });
-    }
-  }
-
-  options.sort(
-    (a, b) => a.distance - b.distance
-  );
-
-  const best = options[0];
-
-  if (best.distance > ENDPOINT_LIMIT) {
-    return {
-      success: false,
-      message:
-        "Road endpoints bahut door hain. Dono endpoints ko paas lao."
-    };
-  }
-
-  if (
-    findConnection(roadA, best.endA) ||
-    findConnection(roadB, best.endB)
-  ) {
-    return {
-      success: false,
-      message:
-        "Selected endpoint pehle se joined hai."
-    };
-  }
-
-  roadA.connections.push({
-    end: best.endA,
-    road: roadB,
-    toEnd: best.endB
-  });
-
-  roadB.connections.push({
-    end: best.endB,
-    road: roadA,
-    toEnd: best.endA
-  });
-
-  return {
-    success: true,
-    message:
-      "Roads connected. Traffic can move between them.",
-
-    pointA: best.pointA.clone(),
-    pointB: best.pointB.clone(),
-    endA: best.endA,
-    endB: best.endB
-  };
-}
-
 export function removeTrafficFromRoad(roadGroup) {
-  const road = roadNetwork.find(
-    item => item.group === roadGroup
-  );
+  const road = getRoadByGroup(roadGroup);
 
   if (!road) return;
 
-  for (const other of roadNetwork) {
-    other.connections = other.connections.filter(
-      connection => connection.road !== road
-    );
+  // Remove this road from every junction.
+  for (const junction of [...junctionNetwork]) {
+    if (getJunctionMember(junction, road)) {
+      removeJunctionMember(junction, road);
+    }
   }
 
   for (const vehicle of [...activeVehicles]) {
@@ -865,4 +1108,62 @@ export function removeTrafficFromRoad(roadGroup) {
   if (index !== -1) {
     roadNetwork.splice(index, 1);
   }
+}
+
+/*
+ * Save-friendly junction information.
+ * Each junction contains all its connected roads and t positions.
+ */
+export function getTrafficJunctionData() {
+  return junctionNetwork.map(junction => ({
+    id: junction.id,
+    members: junction.members.map(member => ({
+      roadIndex: roadNetwork.indexOf(member.road),
+      t: member.t
+    }))
+  }));
+}
+
+/*
+ * Recreate a junction from saved road indices and t values.
+ * Call after all roads have been recreated.
+ */
+export function restoreTrafficJunction(data) {
+  if (
+    !data ||
+    !Array.isArray(data.members) ||
+    data.members.length < 2
+  ) {
+    return false;
+  }
+
+  const validMembers = data.members
+    .map(member => ({
+      road: roadNetwork[member.roadIndex],
+      t: clampT(Number(member.t))
+    }))
+    .filter(member => member.road);
+
+  if (validMembers.length < 2) return false;
+
+  const first = validMembers[0];
+  const point = first.road.curve.getPointAt(first.t);
+
+  const junction = {
+    id: data.id || `junction-${++junctionCounter}`,
+    point: point.clone(),
+    members: []
+  };
+
+  junctionNetwork.push(junction);
+
+  for (const member of validMembers) {
+    addJunctionMember(
+      junction,
+      member.road,
+      member.t
+    );
+  }
+
+  return true;
 }
